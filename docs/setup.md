@@ -11,7 +11,7 @@
 | Ollama | Cài và mở từ Applications. Mở app một lần để cài CLI nếu được hỏi. | Cài Ollama bản Windows và mở từ Start. Mở terminal mới khi cần cập nhật PATH. |
 | Detector | Ưu tiên MPS khi khả dụng, rồi dùng CPU. | CPU theo mặc định. NVIDIA CUDA cần PyTorch và driver tương thích. |
 
-Lộ trình nhanh dành cho Apple Silicon và Windows 64-bit. Mac Intel chạy CPU và cần các bản Python, PyTorch và Ollama có gói tương thích. Qwen3-VL 2B Instruct tải khoảng **1,9 GB**. Dành thêm dung lượng cho môi trường Python, video nguồn, bản chuyển mã và ảnh crop. [Ollama macOS](https://docs.ollama.com/macos) · [Ollama Windows](https://docs.ollama.com/windows) · [Model Qwen](https://ollama.com/library/qwen3-vl:2b-instruct)
+Lộ trình nhanh dành cho Apple Silicon và Windows 64-bit. Mac Intel chạy CPU và cần các bản Python, PyTorch và Ollama có gói tương thích. Qwen3-VL 2B Instruct cần Ollama từ **0.12.7** và tải khoảng **1,9 GB**. Dành thêm dung lượng cho môi trường Python, video nguồn, bản chuyển mã và ảnh crop. [Ollama macOS](https://docs.ollama.com/macos) · [Ollama Windows](https://docs.ollama.com/windows) · [Model Qwen](https://ollama.com/library/qwen3-vl:2b-instruct)
 
 Dùng `uv --version` và `ollama --version` để kiểm tra cài đặt. Nếu dùng Ollama CLI độc lập, chạy `ollama serve` trong terminal riêng và dùng terminal thứ hai cho dự án. Khi `/api/tags` đã trả kết quả thì có thể dùng dịch vụ hiện đang chạy.
 

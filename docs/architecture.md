@@ -9,12 +9,13 @@ flowchart TB
     accTitle: Các thành phần và dữ liệu đi qua chúng
     UI["Trình duyệt · Kho video, Tra cứu và Player"]
     UI -->|"HTTP · video và câu tìm"| API["FastAPI / Uvicorn"]
-    API -->|"Lưu video và xếp job"| DB[("SQLite · clip, run, quan sát và index")]
+    API -->|"Metadata clip và job"| DB[("SQLite · clip, run, quan sát và index")]
     DB -->|"Job queued"| W["Worker · FFmpeg, YOLO11n và ByteTrack"]
     W -->|"Crop tại offset_ms"| V["Ollama · Qwen3-VL"]
     V -->|"Caption tiếng Anh"| W
     W -->|"Công bố run, caption và facts"| DB
-    W -->|"Video chuẩn hóa, ảnh và khung track"| M[("Tệp cục bộ")]
+    API -->|"Lưu video tải lên"| M[("Tệp cục bộ")]
+    W -->|"Video chuẩn hóa, ảnh và khung track"| M
     API -->|"Lọc phạm vi và tra cứu"| S["Search · truy xuất, xác minh và xếp thẻ"]
     DB -->|"Đọc run đã công bố"| S
     S <-->|"Tách câu và chấm caption"| V
