@@ -1,3 +1,4 @@
-# The agent sync checker compares exact bytes on every OS.
-.agents/** text eol=lf
-.codex/agents/** text eol=lf
+# The agent sync checker copies skill sources and compares exact bytes.
+.claude/skills/** text=auto eol=lf
+.agents/** text=auto eol=lf
+.codex/agents/** text=auto eol=lf
