@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "footage-search"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "filelock>=3.21,<5",
+    "imageio-ffmpeg>=0.6,<1",
+    "python-multipart>=0.0.20,<1",
+    "uvicorn>=0.34,<1",
+]
+
+[project.optional-dependencies]
+vision = ["lap>=0.5.12,<1", "ultralytics>=8.3,<9"]
+test = ["httpx>=0.28,<1", "pytest>=8,<10"]
+retrieval = ["sentence-transformers>=3,<6"]
+observability = ["opentelemetry-api>=1.27,<2"]
+
+[tool.setuptools.packages.find]
+include = ["footage_search*"]
+
+[tool.setuptools.package-data]
+footage_search = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
