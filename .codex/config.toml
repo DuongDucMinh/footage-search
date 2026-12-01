@@ -1,0 +1,5 @@
+# Project overrides for Codex. Edit this file when the repo needs a shared setting.
+# Repository instructions are in AGENTS.md. Skills are generated in .agents/skills/.
+# Role definitions are generated in .codex/agents/ by scripts/sync-ai-config.py.
+# Keep provider, credentials, and personal defaults in the user's environment.
+# Configuration reference: https://learn.chatgpt.com/docs/config-file/config-basic

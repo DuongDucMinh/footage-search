@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 5,
+            "command": "if [ -n \"${CLAUDE_PROJECT_DIR:-}\" ]; then python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-markdown.py\"; fi"
+          }
+        ]
+      }
+    ]
+  }
+}
