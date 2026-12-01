@@ -1,0 +1,3 @@
+# The agent sync checker compares exact bytes on every OS.
+.agents/** text eol=lf
+.codex/agents/** text eol=lf
