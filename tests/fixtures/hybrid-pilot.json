@@ -1,0 +1,122 @@
+{
+  "scope": "synthetic",
+  "description": "Known captions and expected evidence for retrieval checks. No model evaluation on real footage.",
+  "clips": [
+    {
+      "id": "pilot-a",
+      "camera": "A",
+      "recorded_at": "2024-01-01T09:00:00+07:00",
+      "observations": [
+        {
+          "id": "together",
+          "track": "complete",
+          "offset_ms": 1500,
+          "caption": "Wearing a red jacket and blue trousers. Holding a smartphone.",
+          "lines": ["wearing | red jacket", "wearing | blue trousers", "holding | smartphone"]
+        },
+        {
+          "id": "split-red",
+          "track": "split",
+          "offset_ms": 2500,
+          "caption": "Wearing a red jacket. The lower body is outside the crop.",
+          "lines": ["wearing | red jacket"]
+        },
+        {
+          "id": "swapped",
+          "track": "swapped",
+          "offset_ms": 3500,
+          "caption": "Wearing a blue jacket and red trousers.",
+          "lines": ["wearing | blue jacket", "wearing | red trousers"]
+        },
+        {
+          "id": "split-blue",
+          "track": "split",
+          "offset_ms": 4500,
+          "caption": "Wearing a black jacket and blue trousers. Hands are occluded.",
+          "lines": ["wearing | black jacket", "wearing | blue trousers"]
+        },
+        {
+          "id": "background-phone",
+          "track": "background",
+          "offset_ms": 5500,
+          "caption": "The person is wearing a white shirt. A phone is on the table.",
+          "lines": ["wearing | white shirt"]
+        },
+        {
+          "id": "hidden",
+          "track": "hidden",
+          "offset_ms": 6500,
+          "caption": "Wearing a red jacket. The lower body and hands are occluded.",
+          "lines": ["wearing | red jacket"]
+        },
+        {
+          "id": "synonym-phone",
+          "track": "synonym",
+          "offset_ms": 7500,
+          "caption": "Holding a mobile phone.",
+          "lines": ["holding | mobile phone"]
+        }
+      ]
+    },
+    {
+      "id": "pilot-b",
+      "camera": "B",
+      "recorded_at": "2024-01-01T09:00:00+07:00",
+      "observations": [
+        {
+          "id": "different-camera",
+          "track": "split",
+          "offset_ms": 1500,
+          "caption": "Holding a paper bag and wearing blue trousers.",
+          "lines": ["holding | paper bag", "wearing | blue trousers"]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "same-frame",
+      "query": "áo khoác đỏ, quần xanh dương",
+      "criteria_en": ["wearing red jacket", "wearing blue trousers"],
+      "area": "school",
+      "expected_evidence_ids": ["together"],
+      "forbidden_full_match_ids": ["split-red", "split-blue", "swapped", "hidden", "different-camera"]
+    },
+    {
+      "id": "synonym-and-background",
+      "query": "cầm điện thoại",
+      "criteria_en": ["holding smartphone"],
+      "area": "school",
+      "expected_evidence_ids": ["together", "synonym-phone"],
+      "forbidden_full_match_ids": ["background-phone", "hidden"]
+    },
+    {
+      "id": "split-camera",
+      "query": "áo khoác đỏ, cầm túi giấy",
+      "criteria_en": ["wearing red jacket", "holding paper bag"],
+      "area": "school",
+      "expected_evidence_ids": [],
+      "forbidden_full_match_ids": ["together", "split-red", "split-blue", "different-camera", "hidden"]
+    },
+    {
+      "id": "camera-scope",
+      "query": "quần xanh dương",
+      "criteria_en": ["wearing blue trousers"],
+      "area": "school",
+      "camera": "B",
+      "expected_evidence_ids": ["different-camera"],
+      "forbidden_full_match_ids": ["together", "split-blue"]
+    },
+    {
+      "id": "time-scope",
+      "query": "áo khoác đỏ",
+      "criteria_en": ["wearing red jacket"],
+      "area": "school",
+      "camera": "A",
+      "start": "2024-01-01T09:00:02.000+07:00",
+      "end": "2024-01-01T09:00:03.000+07:00",
+      "expected_evidence_ids": ["split-red"],
+      "forbidden_full_match_ids": ["together", "hidden"]
+    }
+  ]
+}
