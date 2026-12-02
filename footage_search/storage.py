@@ -7,6 +7,16 @@ from pathlib import Path
 from uuid import uuid4
 
 
+# Display labels for known MEVA demo sources, scoped like the search filters.
+_MEVA_CAMERA_NAMES = {
+    ("admin", "G329"): "Cầu thang trong nhà",
+    ("bus", "G507"): "Phòng chờ",
+    ("school", "G336"): "Đường vòng sân trường",
+    ("school", "G421"): "Sảnh trong nhà",
+    ("school", "G639"): "Lối đi cạnh tòa nhà",
+}
+
+
 class Store:
     def __init__(self, root: Path):
         self.root = root.resolve()
@@ -22,6 +32,12 @@ class Store:
                     recorded_at TEXT,
                     source TEXT NOT NULL,
                     published_run TEXT
+                );
+                CREATE TABLE IF NOT EXISTS camera_names (
+                    area TEXT NOT NULL,
+                    camera TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    PRIMARY KEY (area, camera)
                 );
                 CREATE TABLE IF NOT EXISTS runs (
                     run_id TEXT PRIMARY KEY,
@@ -50,6 +66,20 @@ class Store:
                 );
             """)
 
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(runs)")}
+            if "stage" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN stage TEXT")
+            if "analysis_percent" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN analysis_percent INTEGER")
+
+    def update_progress(self, run_id, stage, analysis_percent=None):
+        with self.connect() as db:
+            db.execute(
+                "UPDATE runs SET stage = ?, analysis_percent = ? WHERE run_id = ? AND status = 'running'",
+                (stage, analysis_percent, run_id),
+            )
+
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.root / "library.sqlite3", timeout=10)
@@ -61,8 +91,13 @@ class Store:
         finally:
             db.close()
 
-    def add(self, clip_id, area, camera, label, recorded_at, source):
+    def add(self, clip_id, area, camera, label, recorded_at, source, *, camera_name=None):
         with self.connect() as db:
+            if camera_name:
+                db.execute("""
+                    INSERT INTO camera_names(area, camera, name) VALUES (?, ?, ?)
+                    ON CONFLICT(area, camera) DO UPDATE SET name = excluded.name
+                """, (area, camera, camera_name))
             db.execute(
                 "INSERT INTO clips(clip_id,area,camera,label,recorded_at,source) VALUES(?,?,?,?,?,?)",
                 (clip_id, area, camera, label, recorded_at, source),
@@ -133,17 +168,23 @@ class Store:
 
     def clips(self):
         with self.connect() as db:
-            return [
+            rows = [
                 dict(row)
                 for row in db.execute("""
-                    SELECT c.clip_id, c.area, c.camera, c.label, c.recorded_at, c.published_run,
-                        j.status, j.error, p.duration_ms, p.coverage, p.stats
+                    SELECT c.clip_id, c.area, c.camera, n.name AS camera_name,
+                        c.label, c.recorded_at, c.published_run,
+                        j.status, j.error, j.stage, j.analysis_percent, p.duration_ms, p.coverage, p.stats
                     FROM clips c
                     JOIN runs j ON j.rowid = (SELECT MAX(r.rowid) FROM runs r WHERE r.clip_id = c.clip_id)
                     LEFT JOIN runs p ON p.run_id = c.published_run
+                    LEFT JOIN camera_names n ON n.area = c.area AND n.camera = c.camera
                     ORDER BY c.area, c.camera, c.label, c.clip_id
                 """)
             ]
+        for row in rows:
+            if row["camera_name"] is None:
+                row["camera_name"] = _MEVA_CAMERA_NAMES.get((row["area"], row["camera"]))
+        return rows
 
     def observations(self, run_id):
         with self.connect() as db:

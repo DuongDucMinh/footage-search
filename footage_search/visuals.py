@@ -6,6 +6,9 @@ from tempfile import TemporaryDirectory
 from imageio_ffmpeg import get_ffmpeg_exe
 
 
+TRACK_GAP_MS = 500
+
+
 def snapshot(source: Path, output: Path, offset_ms: int):
     if output.is_file():
         return True
@@ -32,11 +35,26 @@ def snapshot(source: Path, output: Path, offset_ms: int):
         return True
 
 
-def track_samples(directory: Path, track_id: str):
+def playback_track(directory: Path, track_id: str, offset_ms: int):
     path = directory / "tracks.json"
     if not path.is_file():
         return []
-    return json.loads(path.read_text()).get(track_id, [])
+    samples = json.loads(path.read_text()).get(track_id, [])
+    for interval in track_intervals(samples):
+        start, end = interval["start_ms"], interval["end_ms"]
+        if start <= offset_ms <= end:
+            return [sample for sample in samples if start <= sample[0] <= end]
+    return []
+
+
+def track_intervals(samples):
+    intervals = []
+    for offset, *_ in samples:
+        if not intervals or offset - intervals[-1]["end_ms"] > TRACK_GAP_MS:
+            intervals.append({"start_ms": offset, "end_ms": offset})
+        else:
+            intervals[-1]["end_ms"] = offset
+    return intervals
 
 
 def write_preview(frame, box, output, cv2):

@@ -18,62 +18,69 @@
   </aside>
   <main class="shell" id="workspace" tabindex="-1">
     <section id="search-page">
-      <div class="heading"><h1>Tra cứu theo ngoại hình</h1></div>
-      <form id="search-form" class="surface">
-        <label class="label" for="query">Mô tả ngoại hình</label>
-        <textarea id="query" placeholder="Ví dụ: mặc áo khoác kẻ sọc, đội mũ trắng, cầm túi giấy" maxlength="600" required rows="2"></textarea>
-        <div class="fields">
-          <label>Khu vực<select id="area" required></select></label>
-          <label>Camera<select id="camera"></select></label>
-          <label>Clip<select id="clip"></select></label>
-          <button class="primary" type="submit" id="search-button" disabled>
-            <span class="search-spinner" aria-hidden="true" hidden></span>
-            <span id="search-button-label">Tìm video</span>
-          </button>
-        </div>
-        <details class="date-filter">
-          <summary>Lọc theo giờ ghi</summary>
-          <p>Nhập ngày giờ ISO kèm độ lệch UTC, ví dụ 2018-05-16T14:25:00-04:00.</p>
-          <div class="fields">
-            <label>Từ<input id="search-from" placeholder="2018-05-16T14:25:00-04:00"></label>
-            <label>Đến<input id="search-to" placeholder="2018-05-16T14:30:00-04:00"></label>
+      <div class="heading"><h1>Trợ lý tra cứu video</h1></div>
+      <form id="search-form" class="surface" novalidate>
+        <div class="search-composer">
+          <div class="search-prompt">
+            <label for="query">Bạn muốn tìm đoạn nào?</label>
+            <textarea id="query" placeholder="Ví dụ: Tìm người áo đỏ ở camera G421 hôm qua, từ 9h đến 10h" maxlength="600" required rows="3"></textarea>
           </div>
-        </details>
-        <details class="date-filter">
-          <summary>Thử phương pháp tra cứu</summary>
-          <div class="fields">
-            <label>Phương pháp
-              <select id="search-method">
-                <option value="">Theo cấu hình ứng dụng</option>
-                <option value="exhaustive">Qwen chấm toàn bộ</option>
-                <option value="bm25">Từ khóa BM25</option>
-                <option value="dense">Vector ngữ nghĩa</option>
-                <option value="hybrid">Hybrid · Từ khóa và vector</option>
-              </select>
-            </label>
-            <label>Dữ liệu truy xuất
-              <select id="search-representation">
-                <option value="chunk">Từng đặc điểm</option>
-                <option value="whole">Caption nguyên vẹn</option>
-              </select>
-            </label>
-            <label>Ngôn ngữ truy vấn vector
-              <select id="search-dense-language">
-                <option value="en">Tiếng Anh chuẩn hóa</option>
-                <option value="vi">Tiếng Việt</option>
-              </select>
-            </label>
+          <div class="search-actions">
+            <button class="primary" type="submit" id="search-button" disabled>
+              <span class="search-spinner" aria-hidden="true" hidden></span>
+              <span id="search-button-label">Gửi yêu cầu</span>
+            </button>
+          </div>
+        </div>
+        <details class="search-filters">
+          <summary>Bộ lọc thủ công</summary>
+          <div class="filter-body">
+            <fieldset class="source-filter">
+              <legend>Nguồn video</legend>
+              <div class="source-filters">
+                <label>Khu vực<select id="area"></select></label>
+                <label>Camera<select id="camera"></select></label>
+                <label>Clip<select id="clip"></select></label>
+              </div>
+            </fieldset>
+            <fieldset class="recording-filter">
+              <legend>Giờ ghi</legend>
+              <p id="search-time-help" class="muted">Chỉ chọn ngày để lấy từ đầu ngày hoặc đến hết ngày.</p>
+              <div class="recording-bounds">
+                <fieldset class="recording-bound">
+                  <legend>Từ</legend>
+                  <div class="recording-controls">
+                    <label>Ngày<input id="search-from-date" type="date" min="0001-01-01" max="9999-12-31"
+                      aria-describedby="search-from-error"></label>
+                    <label>Giờ<input id="search-from-time" type="time" step="60" aria-describedby="search-from-error"></label>
+                  </div>
+                  <p id="search-from-error" class="field-error" role="alert" hidden></p>
+                </fieldset>
+                <fieldset class="recording-bound">
+                  <legend>Đến</legend>
+                  <div class="recording-controls">
+                    <label>Ngày<input id="search-to-date" type="date" min="0001-01-01" max="9999-12-31"
+                      aria-describedby="search-to-error"></label>
+                    <label>Giờ<input id="search-to-time" type="time" step="60" aria-describedby="search-to-error"></label>
+                  </div>
+                  <p id="search-to-error" class="field-error" role="alert" hidden></p>
+                </fieldset>
+              </div>
+              <label class="recording-zone">Múi giờ lọc
+                <select id="search-time-zone" aria-describedby="search-time-help"></select>
+              </label>
+            </fieldset>
           </div>
         </details>
       </form>
       <section id="results" aria-labelledby="results-title">
         <div class="section-title">
-          <h2 id="results-title" tabindex="-1">Kết quả</h2>
+          <h2 id="results-title" tabindex="-1">Kết quả tra cứu</h2>
           <p id="result-status" role="status"></p>
         </div>
-        <div id="search-progress" aria-hidden="true" hidden></div>
+        <progress id="search-progress" class="clip-progress" max="100" aria-label="Tiến độ tra cứu" hidden></progress>
+        <p id="interpreted-request" class="notice" hidden></p>
         <p id="result-notice" class="notice" hidden></p>
-        <p id="result-trace" class="muted" hidden></p>
         <p id="pending-filters" class="notice" hidden>Kết quả của lần tìm trước.</p>
         <div id="empty-results" class="empty" hidden></div>
         <div id="cards" class="cards"></div>
@@ -85,11 +92,13 @@
         <h2>Nạp clip</h2>
         <div class="fields">
           <label>Khu vực<input id="upload-area" name="area" list="areas" maxlength="100" required></label>
-          <label>Camera<input id="upload-camera" name="camera" list="cameras" maxlength="100" required></label>
+          <label>Mã camera<input id="upload-camera" name="camera" list="cameras" maxlength="100" required></label>
+          <label>Tên camera <span class="muted">(tùy chọn)</span><input id="upload-camera-name" name="camera_name" maxlength="100"></label>
           <label>Giờ bắt đầu ghi <span class="muted">(tùy chọn)</span><input name="recorded_at" placeholder="2018-05-16T14:25:00-04:00"></label>
         </div>
         <label>Chọn tệp video<input type="file" name="file" accept="video/*,.avi,.mkv" required></label>
         <div class="actions"><button class="primary" type="submit">Nạp và xử lý</button><button class="secondary" type="button" id="cancel-upload">Hủy</button></div>
+        <progress id="upload-progress" class="clip-progress" max="100" aria-label="Tiến độ tải tệp lên" hidden></progress>
         <p role="status" id="upload-status" class="notice" hidden></p>
       </form>
       <datalist id="areas"></datalist><datalist id="cameras"></datalist>
@@ -102,29 +111,38 @@
       <div><h2 id="dialog-title"></h2><p id="dialog-offset" class="muted"></p></div>
       <button id="close-dialog" class="secondary" type="button">Đóng</button>
     </div>
-    <div class="player-layout">
-      <div class="video-stage"><div class="player-box" aria-hidden="true" hidden></div></div>
-      <section class="zoom-pane" id="zoom-pane" aria-label="Cận cảnh người đang theo dõi" hidden>
-        <h3>Cận cảnh theo track</h3>
-        <div class="zoom-stage">
-          <canvas id="zoom-canvas" width="544" height="340" aria-label="Hình phóng to người đang theo dõi"></canvas>
-          <p id="zoom-empty" hidden>Chưa thấy người này tại mốc đang phát.</p>
-        </div>
-      </section>
-    </div>
-    <div class="player-actions">
-      <p id="video-status" role="status"></p>
-      <div class="actions">
-        <label class="track-toggle"><input type="checkbox" id="show-box" checked disabled> Khung detection</label>
-        <label class="track-toggle"><input type="checkbox" id="show-zoom" disabled> Zoom theo người</label>
-        <button class="secondary" id="reset-video" type="button" disabled>Về mốc bằng chứng</button>
-        <button class="secondary" id="retry-video" type="button" hidden>Tải lại video</button>
-      </div>
-    </div>
-    <p class="muted" id="track-status" role="status"></p>
     <section class="evidence-section" aria-labelledby="frames-title">
-      <div class="section-title"><h3 id="frames-title">Ảnh theo track</h3><a id="scene-link" target="_blank" rel="noopener">Mở ảnh toàn cảnh</a></div>
+      <div class="section-title"><h3 id="frames-title">Ảnh bằng chứng</h3><a id="scene-link" target="_blank" rel="noopener" hidden>Mở ảnh toàn cảnh</a></div>
+      <div id="selected-frame"></div>
+      <div class="actions evidence-image-actions">
+        <button class="secondary" id="watch-frame" type="button">Mở đoạn tại ảnh này</button>
+      </div>
       <div class="frame-strip" id="evidence-frames"></div>
+    </section>
+    <section class="evidence-section" id="tracking-section" aria-labelledby="tracking-title">
+      <h3 id="tracking-title">Video theo dõi</h3>
+      <div id="track-intervals" class="track-intervals" aria-label="Các đoạn theo dõi được"></div>
+      <p class="muted" id="track-status" role="status"></p>
+      <div class="player-layout">
+        <div class="video-stage"><div class="player-box" aria-hidden="true" hidden></div></div>
+        <section class="zoom-pane" id="zoom-pane" aria-label="Cận cảnh người đang theo dõi" hidden>
+          <h4>Cận cảnh theo track</h4>
+          <div class="zoom-stage">
+            <canvas id="zoom-canvas" width="544" height="340" aria-label="Hình phóng to người đang theo dõi"></canvas>
+            <p id="zoom-empty" hidden>Chưa thấy người này tại mốc đang phát.</p>
+          </div>
+        </section>
+      </div>
+      <div class="player-actions">
+        <p id="video-status" role="status"></p>
+        <div class="actions">
+          <label class="track-toggle"><input type="checkbox" id="show-box" checked disabled> Khung người theo dõi</label>
+          <label class="track-toggle"><input type="checkbox" id="show-zoom" disabled> Zoom theo người</label>
+          <button class="secondary" id="fullscreen-video" type="button" hidden>Toàn màn hình</button>
+          <button class="secondary" id="retry-video" type="button" hidden>Tải lại video</button>
+        </div>
+      </div>
+      <p class="muted" id="tracking-playback-status" hidden></p>
     </section>
     <section class="evidence-section" aria-labelledby="match-title">
       <h3 id="match-title">Chi tiết độ khớp</h3>

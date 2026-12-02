@@ -19,7 +19,7 @@ from footage_search.captions import STYLES, TEXT_STYLES, decode_caption, format_
 from footage_search.models import ModelError
 from footage_search.retrieval import prepare_index
 from footage_search.tracing import Trace
-from footage_search.visuals import write_preview
+from footage_search.visuals import TRACK_GAP_MS, write_preview
 
 
 logger = logging.getLogger(__name__)
@@ -102,6 +102,7 @@ def _process(store, model, job, stopped, trace):
     destination.mkdir(parents=True, exist_ok=True)
     video = destination / "video.mp4"
     started = monotonic()
+    store.update_progress(run_id, "normalize")
     with trace.measure("transcode"):
         normalize(store.root / job["source"], video)
     transcoded = monotonic()
@@ -116,24 +117,35 @@ def _process(store, model, job, stopped, trace):
         raise ValueError(f"Thiếu weights detector tại {weights}. Kiểm tra hướng dẫn README.")
     detector = YOLO(weights)
     device = detector_device()
-    interval_ms = round(1000 * float(os.environ.get("FOOTAGE_CAPTION_INTERVAL", "4")))
+    interval_ms = round(1000 * float(os.environ.get("FOOTAGE_CAPTION_INTERVAL", "6")))
     if interval_ms < 1:
         raise ValueError("FOOTAGE_CAPTION_INTERVAL cần lớn hơn 0.")
-    caption_style = os.environ.get("FOOTAGE_CAPTION_STYLE", "free")
+    caption_style = os.environ.get("FOOTAGE_CAPTION_STYLE", "free_target")
     if caption_style not in STYLES:
         raise ValueError(f"FOOTAGE_CAPTION_STYLE cần là một trong: {', '.join(STYLES)}.")
-    preindex = os.environ.get("FOOTAGE_SEARCH_METHOD", "exhaustive")
+    preindex = os.environ.get("FOOTAGE_SEARCH_METHOD", "bm25")
     trace.data["settings"].update(vlm=model.model, caption_style=caption_style, preindex=preindex)
     trace.data["counts"]["caption_format_errors"] = 0
 
     capture = cv2.VideoCapture(str(video))
+    total_frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    analysis_percent = 0 if total_frames > 0 else None
+    last_report = monotonic()
+    store.update_progress(run_id, "analyze", analysis_percent)
     frame_index = 0
     last_caption = {}
     tracks = defaultdict(list)
+    active_tracks = {}
     observations = []
     detection_seconds = description_seconds = 0.0
     try:
         while not stopped.is_set():
+            if analysis_percent is not None and monotonic() - last_report >= 1:
+                percent = min(99, int(100 * frame_index / total_frames))
+                if percent > analysis_percent:
+                    store.update_progress(run_id, "analyze", percent)
+                    analysis_percent = percent
+                last_report = monotonic()
             success, frame = capture.read()
             if not success:
                 break
@@ -152,12 +164,16 @@ def _process(store, model, job, stopped, trace):
             track_ids = result.boxes.id.int().cpu().tolist()
             boxes = result.boxes.xyxy.int().cpu().tolist()
             height, width = frame.shape[:2]
-            for track_id, (left, top, right, bottom) in zip(track_ids, boxes):
+            for tracker_id, (left, top, right, bottom) in zip(track_ids, boxes):
                 left, top = max(left, 0), max(top, 0)
                 right, bottom = min(right, width), min(bottom, height)
                 if right <= left or bottom <= top:
                     continue
-                tracks[str(track_id)].append([
+                track_id = active_tracks.get(tracker_id, str(tracker_id))
+                if tracks[track_id] and offset_ms - tracks[track_id][-1][0] > TRACK_GAP_MS:
+                    track_id = f"{tracker_id}:{offset_ms}"
+                active_tracks[tracker_id] = track_id
+                tracks[track_id].append([
                     offset_ms, *(round(value, 5) for value in
                                  (left / width, top / height, right / width, bottom / height)),
                 ])
@@ -187,7 +203,7 @@ def _process(store, model, job, stopped, trace):
                 (destination / f"{evidence_id}.jpg").write_bytes(image_bytes)
                 write_preview(frame, (left, top, right, bottom),
                               destination / f"{evidence_id}.preview.jpg", cv2)
-                observations.append({"evidence_id": evidence_id, "track_id": str(track_id),
+                observations.append({"evidence_id": evidence_id, "track_id": track_id,
                                      "offset_ms": offset_ms, "caption": caption, "caption_raw": raw,
                                      "caption_style": caption_style, "facts": facts})
                 last_caption[track_id] = offset_ms
@@ -199,6 +215,7 @@ def _process(store, model, job, stopped, trace):
         raise ValueError("Video không có frame đọc được.")
     trace.data["stages_ms"]["detection_tracking"] = round(detection_seconds * 1000, 3)
     trace.data["counts"].update(observations=len(observations), frames=frame_index)
+    store.update_progress(run_id, "index")
     with trace.measure("prepare_indexes"):
         prepare_index(store, observations, preindex, trace)
     stats = {"normalize_s": round(transcoded - started, 2), "tracking_s": round(detection_seconds, 2),

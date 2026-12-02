@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from fractions import Fraction
 from time import monotonic
 
+from footage_search.request_scope import read_request
 from footage_search.retrieval import SearchOptions, default_embedder, retrieve, verify
 from footage_search.tracing import Trace
 
@@ -21,6 +22,22 @@ class UnsupportedQuery(ValueError):
     pass
 
 
+def _intersect_scope(clips, area, camera, clip_id, start, end, spoken):
+    source_ids, spoken_start, spoken_end = spoken
+    matching = [row for row in clips
+                if (source_ids is None or row["clip_id"] in source_ids)
+                and (not area or row["area"] == area)
+                and (not camera or row["camera"] == camera)
+                and (not clip_id or row["clip_id"] == clip_id)]
+    if not matching and (source_ids is not None or clip_id or (area and camera)):
+        raise UnsupportedQuery("Phạm vi trong yêu cầu không giao với bộ lọc đang chọn.")
+    start = max(filter(None, (start, spoken_start)), default=None)
+    end = min(filter(None, (end, spoken_end)), default=None)
+    if start and end and start > end:
+        raise UnsupportedQuery("Khoảng giờ trong yêu cầu và bộ lọc không giao nhau.")
+    return (matching if source_ids is not None else None), start, end
+
+
 def _sort_key(result):
     return (
         -Fraction(result["matched_count"], result["condition_count"]),
@@ -29,10 +46,10 @@ def _sort_key(result):
     )
 
 
-def _scope(store, area, camera, clip_id, start, end):
+def _scope(store, area, camera, clip_id, start, end, sources=None):
     clips = [
-        clip for clip in store.clips()
-        if clip["area"] == area
+        clip for clip in (store.clips() if sources is None else sources)
+        if (not area or clip["area"] == area)
         and (not camera or clip["camera"] == camera)
         and (not clip_id or clip["clip_id"] == clip_id)
     ]
@@ -59,7 +76,7 @@ def _scope(store, area, camera, clip_id, start, end):
                 continue
         coverage["searched"] += 1
         coverage["partial"] += clip["coverage"] != "full"
-        searched_cameras.add(clip["camera"])
+        searched_cameras.add((clip["area"], clip["camera"]))
         contexts[clip["published_run"]] = (clip, recorded)
         for row in store.observations(clip["published_run"]):
             mark = recorded + timedelta(milliseconds=row["offset_ms"]) if recorded else None
@@ -72,7 +89,7 @@ def _scope(store, area, camera, clip_id, start, end):
 
 
 def search(store, engine, query, area, camera=None, clip_id=None, start=None, end=None, *,
-           options=None, embedder=None, criteria=None):
+           options=None, embedder=None, criteria=None, interpret_at=None, progress=None):
     options = options or SearchOptions()
     trace = Trace(
         "search", method=options.method, representation=options.representation,
@@ -85,7 +102,7 @@ def search(store, engine, query, area, camera=None, clip_id=None, start=None, en
         with trace.activate():
             result = _search(
                 store, engine, query, area, camera, clip_id, start, end,
-                options, embedder, criteria, trace,
+                options, embedder, criteria, trace, interpret_at, progress,
             )
     except Exception as exc:
         trace.write(getattr(store, "root", None), exc)
@@ -95,9 +112,21 @@ def search(store, engine, query, area, camera=None, clip_id=None, start=None, en
     return result
 
 
-def _search(store, engine, query, area, camera, clip_id, start, end, options, embedder, criteria, trace):
+def _search(store, engine, query, area, camera, clip_id, start, end, options, embedder, criteria, trace, interpret_at, progress):
+    if progress:
+        progress(5, "scope")
+    sources = None
+    if interpret_at is not None:
+        with trace.measure("request_scope"):
+            available = store.clips()
+            query, *spoken = read_request(query, available, interpret_at)
+            sources, start, end = _intersect_scope(
+                available, area, camera, clip_id, start, end, spoken,
+            )
+        if not query:
+            raise UnsupportedQuery("Hãy thêm đặc điểm ngoại hình muốn tìm.")
     with trace.measure("scope"):
-        coverage, contexts, observations = _scope(store, area, camera, clip_id, start, end)
+        coverage, contexts, observations = _scope(store, area, camera, clip_id, start, end, sources)
     trace.data["counts"].update(
         clips_selected=coverage["selected"], clips_searched=coverage["searched"],
         observations_scoped=len(observations),
@@ -108,6 +137,8 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
     ranked = {}
     unknown = False
     if coverage["searched"]:
+        if progress:
+            progress(20, "parse")
         with trace.measure("parse_query"):
             if criteria is None:
                 criteria = engine.parse(query)
@@ -117,6 +148,8 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             trace.data["debug"]["criteria"] = criteria
         if options.method == "exhaustive":
             rows = observations
+            if progress:
+                progress(55, "verify")
             with trace.measure("verify"):
                 verdicts = engine.evaluate(criteria, rows)
             trace.data["counts"]["qwen_selected"] = len(rows)
@@ -124,15 +157,21 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
                 ids = [row["evidence_id"] for row in rows]
                 trace.data["debug"].update(shortlist=ids, qwen=ids)
         else:
+            if progress:
+                progress(40, "retrieve")
             if embedder is None and options.method in ("dense", "hybrid"):
                 embedder = default_embedder()
             rows = retrieve(store, observations, criteria, options, embedder, trace)
             with trace.measure("verify"):
-                verdicts, over_budget = verify(engine, rows, criteria, options, trace)
+                if progress:
+                    progress(55, "verify")
+                verdicts, over_budget = verify(engine, rows, criteria, options, trace, progress=progress)
             coverage["verification_partial"] = len(rows) < len(observations) or over_budget
         trace.data["counts"].update(conditions=len(criteria), shortlist=len(rows))
         if options.debug:
             trace.data["debug"]["verdicts"] = verdicts
+        if progress:
+            progress(95, "rank")
         with trace.measure("rank_results"):
             ranked, unknown = _rank(rows, contexts, criteria, verdicts)
         if options.debug:
@@ -153,8 +192,18 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
                     else "no_confirmed_match"
                 )
     trace.data["counts"]["result_tracks"] = len(ranked)
+    scope = {"area": area, "camera": camera, "clip_id": clip_id,
+             "start": start.isoformat() if start else None, "end": end.isoformat() if end else None}
+    if sources is not None:
+        areas = {row["area"] for row in sources}
+        cameras = {(row["area"], row["camera"]) for row in sources}
+        scope.update(area=next(iter(areas)) if len(areas) == 1 else None,
+                     camera=next(iter(cameras))[1] if len(cameras) == 1 else None,
+                     sources=[{"area": row["area"], "camera": row["camera"], "clip_id": row["clip_id"]}
+                              for row in sources])
     return {
         "criteria": [label for label, _ in criteria],
+        "scope": scope,
         "results": sorted(ranked.values(), key=_sort_key),
         "coverage": coverage,
         "unknown": bool(unknown or coverage.get("verification_partial") or (coverage["searched"] and not observations)),
@@ -175,7 +224,7 @@ def _rank(rows, contexts, criteria, verdicts):
         offset = row["offset_ms"]
         result = {
             "clip_id": clip["clip_id"], "run_id": row["run_id"], "track_id": row["track_id"],
-            "camera": clip["camera"], "clip_label": clip["label"],
+            "area": clip["area"], "camera": clip["camera"], "clip_label": clip["label"],
             "evidence_id": row["evidence_id"], "offset_ms": offset,
             "recorded_at": (recorded + timedelta(milliseconds=offset)).isoformat() if recorded else None,
             "matched_count": match_count, "condition_count": len(criteria), "conditions": conditions,
