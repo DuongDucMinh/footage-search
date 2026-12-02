@@ -13,6 +13,7 @@ import re
 from threading import Lock
 
 from footage_search.captions import facts_for_row
+from footage_search.subject_evidence import subject_verdict
 
 
 METHODS = ("exhaustive", "bm25", "dense", "hybrid")
@@ -289,7 +290,49 @@ def _primary_words(description):
     return _document_words(primary)
 
 
+_HATS = {"hat", "hats", "cap", "caps", "beanie", "beret"}
+_HEADWEAR = _HATS | {"headwear", "headgear", "hood", "helmet", "headscarf", "hijab", "headband"}
+
+
+def headwear_verdict(english, facts):
+    """Require the headwear type and its own color on one positive wearing fact."""
+    tokens = content_words(english)
+    relation = next((_RELATION_TERMS[token] for token in _RELATION_TERMS if token in tokens), "wearing")
+    required = tokens - _RELATION_TERMS.keys()
+    types = required & _HEADWEAR
+    if not types:
+        return None
+    if types & {"headwear", "headgear"}:
+        accepted = _HEADWEAR
+    elif types & {"hat", "hats"}:
+        accepted = _HATS
+    elif types & {"cap", "caps"}:
+        accepted = {"cap", "caps"}
+    else:
+        accepted = types
+    qualifiers = required - types - _COLORS
+    colors = required & _COLORS
+    matches, contradictions = [], []
+    for fact in facts:
+        words = _primary_words(fact["description"])
+        if fact["relation"] != relation or not words & accepted or not qualifiers <= words:
+            continue
+        actual = words & _COLORS
+        if not colors or actual == colors:
+            matches.append(fact["description"])
+        elif len(colors) == len(actual) == 1 and colors.isdisjoint(actual):
+            contradictions.append(fact["description"])
+    if matches and not contradictions:
+        return "match", matches[0]
+    if contradictions and not matches:
+        return "mismatch", contradictions[0]
+    return "unknown", None
+
+
 def _rule(english, facts):
+    headwear = headwear_verdict(english, facts)
+    if headwear is not None:
+        return headwear[0], headwear[1], False
     required = content_words(english)
     relation = next((_RELATION_TERMS[token] for token in _RELATION_TERMS if token in required), None)
     required.difference_update(_RELATION_TERMS)
@@ -319,7 +362,7 @@ def _rule(english, facts):
     return "unknown", None, bool(possible and not (exact or contrary))
 
 
-def verify(engine, rows, criteria, options, trace):
+def verify(engine, rows, criteria, options, trace, *, progress=None):
     verdicts, pending = {}, {}
     rules_count = 0
     for row in rows:
@@ -327,7 +370,12 @@ def verify(engine, rows, criteria, options, trace):
         evidence_id = row["evidence_id"]
         condition_verdicts = []
         for label, english in criteria:
-            status, reason, usable = _rule(english, facts)
+            subject = subject_verdict(label, english, row["caption"])
+            if subject is None:
+                status, reason, usable = _rule(english, facts)
+            else:
+                status, reason = subject
+                usable = False
             condition_verdicts.append({"label": label, "status": status, "reason": reason})
             if usable:
                 pending.setdefault(evidence_id, set()).add(label)
@@ -338,6 +386,8 @@ def verify(engine, rows, criteria, options, trace):
     eligible = [row for row in rows if row["evidence_id"] in pending]
     selected = eligible[:options.verify_limit]
     trace.data["counts"].update(qwen_eligible=len(eligible), qwen_selected=len(selected))
+    if progress and selected:
+        progress(65, "verify")
     with trace.measure("qwen_verification"):
         for start in range(0, len(selected), 4):
             batch = selected[start:start + 4]
@@ -351,6 +401,8 @@ def verify(engine, rows, criteria, options, trace):
                     and not _UNSAFE.search(item["reason"])
                 }
                 verdicts[evidence_id] = [by_label.get(item["label"], item) for item in verdicts[evidence_id]]
+            if progress:
+                progress(65 + 25 * (start + len(batch)) // len(selected), "verify")
     if options.debug:
         trace.data["debug"].update(
             qwen=[row["evidence_id"] for row in selected],

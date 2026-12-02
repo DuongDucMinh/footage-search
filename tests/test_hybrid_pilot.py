@@ -20,6 +20,25 @@ from fixture_data import encode_fixture
 from hybrid_fixture import FixtureEmbedder, FixtureEngine, load_manifest, seed
 
 
+@pytest.mark.parametrize(("caption", "quote", "status"), [
+    ("A man is wearing a black jacket, black pants, and a black cap with a white logo.",
+     "black cap with a white logo", "mismatch"),
+    ("A person is seated at a table, wearing a dark green jacket, a dark blue hooded garment, and a white scarf.",
+     "white scarf", "unknown"),
+    ("A person is wearing a white baseball cap.", "white baseball cap", "match"),
+    ("A person is holding a white cap.", "white cap", "unknown"),
+    ("A person is wearing a cap with a white logo.", "cap with a white logo", "unknown"),
+])
+def test_white_hat_requires_color_on_its_own_wearing_fact(caption, quote, status, monkeypatch):
+    model = Ollama()
+    monkeypatch.setattr(model, "chat", lambda *args: {
+        "frame_0": {"criterion_0": {"status": "match", "evidence": quote}},
+    })
+    row = {"caption": caption, "evidence_id": "frame"}
+    assert model.evaluate([("mũ trắng", "white hat")], [row])["frame"][0]["status"] == status
+    assert _rule("white hat", parse_caption(caption, "free"))[0] == status
+
+
 def test_worker_recovery_requires_ownership_and_releases_lock(tmp_path):
     recovered = []
     stopped = Event()

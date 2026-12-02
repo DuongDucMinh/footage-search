@@ -58,6 +58,14 @@ Giữ prompt tự do gốc và tách chunk bằng Python. Với crop G421 có c�
 
 Thử nạp lại clip G507 dài 18 giây vào kho tách riêng bằng cấu hình caption mặc định, YOLO và ByteTrack trên Mac, Qwen trên L4. Lập chỉ mục mất **10,57 s** và tạo **5 quan sát**. Trace ghi **4,03 s** sinh caption và **2,54 s** cho dense index. Truy vấn hybrid “người cầm điện thoại và mặc quần jean xanh dương” mất **0,56 s**, trả thẻ khớp **2/2**. API trả ảnh bằng chứng và đoạn đầu video theo byte range cho thẻ đó. Đây là một lượt kiểm tra tích hợp.
 
+## Hồi quy G421 về điều kiện “bé gái”
+
+Tái hiện ảnh lỗi với truy vấn “Tìm bé gái mặc váy đỏ trong phòng chờ” và Qwen `qwen3-vl:2b-instruct`. Giữ nguyên caption của clip G421 đã công bố. Qwen chuẩn hóa “bé gái” thành `girl` và đánh khớp sai 5/6 mốc khi chấm theo hai lô gốc của truy vấn toàn kho. Khi chỉ ghép sáu mốc cần xem thành hai lô, kết quả là 4/6. Ở mốc 4 giây, một kết luận khớp trích caption bắt đầu bằng `A man is sitting on a couch`. Bước hậu kiểm cũ chấp nhận đoạn trích vì nó có trong caption. Tỷ lệ 33% trên thẻ biểu thị một trong ba điều kiện được chấm khớp.
+
+Hai lượt qua API xét cùng 5 clip và 114 quan sát, mỗi lượt gọi Qwen 30 lần. Trước sửa, 9 quan sát bị đánh khớp “bé gái” và tạo 7 thẻ G421. Bản sửa chuyển cả 9 kết luận đã lưu thành chưa xác minh khi chạy lại phần hậu kiểm. Lượt API với Qwen thật sau sửa trả 114 kết luận chưa xác minh cho “bé gái” và 0 thẻ. Lượt trước mất 141,08 s, lượt sau mất 199,86 s. Số token đầu ra Qwen lần lượt là 20.453 và 28.701. Hai lượt có cùng số cuộc gọi, với đầu ra model khác nhau, nên cần phép đo lặp nếu đánh giá thay đổi độ trễ. Cụm “phòng chờ” ở cả hai lượt vẫn đi vào bộ điều kiện thay vì chọn camera.
+
+Lưu phản hồi từng lô, trace API và `summary.json` tại `data/benchmarks/g421-subject-grounding/` ngoài Git. Đây là ca hồi quy với các mốc đối chiếu, chưa dùng để ước lượng độ chính xác của điều kiện độ tuổi trên cả tập video. [Tiêu chí RET-06](specs/003-caption-and-hybrid-search.md)
+
 ## Chạy lại
 
 Chạy từ thư mục gốc repo. Với dữ liệu thật, cài `uv pip install -e '.[retrieval]'`, tạo manifest đối chiếu ảnh và đặt `FOOTAGE_OLLAMA_URL` nếu model chạy qua tunnel.
