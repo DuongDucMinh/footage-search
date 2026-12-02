@@ -41,7 +41,7 @@ flowchart TB
 1. `POST /api/clips` nhận video, khu vực, camera và giờ ghi tùy chọn. Backend lưu nguồn vào `sources/`, thêm clip và tạo job `queued`, sau đó trả HTTP 202.
 2. Worker giữ khóa ở cấp kho, lấy một job và chuẩn hóa video thành `runs/<run_id>/video.mp4`. Video này là đầu vào của detector và cũng là tệp player phát, nên cả hai dùng cùng timeline.
 3. Trên mỗi frame được lấy mẫu, YOLO11n tìm bbox người. ByteTrack nối detection theo thời gian. Worker ghi bbox chuẩn hóa theo chiều rộng và chiều cao video vào `tracks.json`.
-4. Worker sinh caption cho bbox đầu tiên của track và lấy mẫu tiếp khi cách caption trước ít nhất **4 giây** theo mặc định. Crop được thu nhỏ nếu cạnh dài vượt **560 px**. Ollama nhận crop JPEG và sinh mô tả tiếng Anh dựa trên phần nhìn rõ.
+4. Worker sinh caption cho bbox đầu tiên của track và lấy mẫu tiếp khi cách caption trước ít nhất **6 giây** theo cấu hình thử nghiệm mặc định. Crop được thu nhỏ nếu cạnh dài vượt **560 px**. Ollama nhận crop JPEG và sinh mô tả tiếng Anh dựa trên phần nhìn rõ.
 5. Python tách facts, worker lưu media, chuẩn bị chỉ mục theo cấu hình và công bố lần xử lý trong SQLite. Search chỉ đọc `published_run`. Nếu chạy lại clip, lần đã công bố vẫn khả dụng cho tới khi lần mới sẵn sàng.
 
 ```mermaid
@@ -113,9 +113,9 @@ flowchart TB
     R --> O["Trả thẻ, trạng thái và mốc bằng chứng"]
 ```
 
-1. App lọc khu vực, camera, clip và giờ ghi trên lần xử lý đã công bố. Nếu có dữ liệu để tìm, Qwen tách câu thành cặp điều kiện Việt–Anh.
-2. **Exhaustive** là mặc định của app. Qwen đọc tất cả caption trong phạm vi, theo lô tối đa bốn quan sát. Đường này không cần index retrieval, còn số lượt model tăng theo số quan sát.
-3. **BM25** chuẩn hóa từ khóa tiếng Anh và dùng SQLite FTS5 để xếp mốc theo từng điều kiện. **Dense** nhúng caption/chunk và điều kiện tiếng Việt hoặc tiếng Anh, chuẩn hóa vector và so cosine trên phạm vi đã lọc. **Hybrid** kết hợp thứ hạng của hai nhánh bằng RRF. Mỗi vị trí đóng góp `1 / (60 + rank)`, sau khi giữ vị trí tốt nhất của mỗi mốc trong từng danh sách điều kiện.
+1. Với yêu cầu một lượt từ UI, backend đọc khu vực, camera và giờ ghi ngay trong câu theo tên trong kho và các dạng thời gian hỗ trợ. Phạm vi lấy giao với bộ lọc thủ công, rồi lọc lần xử lý đã công bố. Nếu có dữ liệu để tìm, Qwen tách phần ngoại hình thành cặp điều kiện Việt–Anh. Client gửi thời điểm địa phương để giải nghĩa “hôm qua” hoặc “hôm nay”.
+2. **Exhaustive** là đường đối chứng. Qwen đọc tất cả caption trong phạm vi, theo lô tối đa bốn quan sát. Đường này không cần index retrieval, còn số lượt model tăng theo số quan sát.
+3. **BM25** là mặc định thử nghiệm của app. Phương pháp này chuẩn hóa từ khóa tiếng Anh và dùng SQLite FTS5 để xếp mốc theo từng điều kiện. **Dense** nhúng caption/chunk và điều kiện tiếng Việt hoặc tiếng Anh, chuẩn hóa vector và so cosine trên phạm vi đã lọc. **Hybrid** kết hợp thứ hạng của hai nhánh bằng RRF. Mỗi vị trí đóng góp `1 / (60 + rank)`, sau khi giữ vị trí tốt nhất của mỗi mốc trong từng danh sách điều kiện.
 4. Đường có truy xuất lấy shortlist rồi xác minh. Quy tắc xử lý ca đủ rõ theo vật, màu và quan hệ trên cùng fact. Trường hợp còn ngữ cảnh dùng được có thể gửi Qwen đọc caption tại chính mốc đó. Mặc định API giữ **50 mốc** và gửi tối đa **12 quan sát** cho Qwen xác minh. Benchmark 003/004 dùng shortlist **30** để so các cấu hình.
 5. `POST /api/search` trả danh sách thẻ, phạm vi đã phân tích, cờ `verification_partial` khi phù hợp và `trace_id`. Debug cho phép xem điều kiện đã tách, shortlist và lý do theo `evidence_id`.
 
@@ -131,15 +131,17 @@ Model sinh **caption ảnh** lúc nạp và **kết luận có cấu trúc** lú
 
 Điểm thẻ là **số điều kiện khớp chia tổng điều kiện tại một quan sát**. Search chọn mốc tốt nhất trên mỗi track và xếp các thẻ theo tỷ lệ khớp, sau đó ưu tiên ít điều kiện trái hơn và dùng khóa ổn định để phân xử hòa. Ví dụ **áo xanh ở giây 4** và **túi đen ở giây 12** chỉ thành thẻ đủ nếu một mốc cụ thể có bằng chứng cho cả hai. Hai thuộc tính ở hai mốc riêng không được cộng điểm thành một lần khớp.
 
-Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, mở video với HTTP Range và tua đến `offset_ms`. Dải ảnh cho phép chuyển sang các mốc khác của cùng track. **Zoom theo người** dùng bbox của track khi có. Clip cũ có thể được lập chỉ mục lại để bổ sung khung.
+Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, hiện ảnh lớn trước rồi mở video với HTTP Range và tua đến `offset_ms`. Dải ảnh và player dùng đoạn liên tục của track chứa mốc bằng chứng. Khoảng mất dấu trên 500 ms tạo ranh giới kể cả khi ByteTrack dùng lại ID. Worker áp dụng ranh giới khi ghi track mới và API áp dụng khi đọc bằng chứng của kho cũ. Điểm và ảnh bằng chứng tra cứu thuộc một quan sát gốc. **Zoom theo người** dùng bbox khi có. Clip cũ có thể được lập chỉ mục lại để bổ sung khung.
 
-![Player của fixture ở mốc 1,100 giây, cùng ba điều kiện khớp tại một ảnh bằng chứng](images/evidence-fixture.png)
+![Trình phát bằng chứng thật của camera M012 tại 00:06 trên clip MOT17-12](images/evidence-real.jpg)
+
+[Nguồn clip và ví dụ tra cứu](setup.md#nạp-bộ-7-video-demo-cho-nhóm).
 
 ## Giới hạn và cách kiểm tra
 
 - Mốc lấy mẫu là bằng chứng rời rạc. Thuộc tính xuất hiện ngắn hoặc bị che có thể không đi vào caption.
 - Chất lượng truy vấn phụ thuộc vào tracking, crop, caption, việc giữ đủ nghĩa câu tiếng Việt và quá trình xác minh. Có thể xem một **mốc đã vào shortlist** mà vẫn **chưa có thẻ khớp đủ** nếu thiếu bằng chứng ở tầng sau.
-- Phép đo **MEVA pilot 003** giữ exhaustive làm mặc định. Follow-up 004 đánh giá BM25 theo đặc điểm và `free_target` trên MOT17. Hai cấu hình này là lựa chọn thử nghiệm cho kho riêng. [Kết quả và giới hạn đo](benchmark-followup-004.md).
+- Phép đo **MEVA pilot 003** giữ exhaustive làm mặc định. Follow-up 004 đánh giá BM25 theo đặc điểm và `free_target` trên MOT17. Bản thử thủ công bật hai cấu hình này theo mặc định và lấy caption thưa hơn. Số đo 004 dùng khoảng 4 giây giữa hai caption cùng track. [Kết quả và giới hạn đo](benchmark-followup-004.md).
 
 ## Bố cục mã nguồn
 

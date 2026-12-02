@@ -2,59 +2,70 @@
 
 Tra cứu người trong video đã ghi bằng mô tả ngoại hình tiếng Việt. Nạp clip theo khu vực và camera, đợi lập chỉ mục, rồi mở video từ thẻ kết quả. Mỗi thẻ cho biết điều kiện nào **khớp**, **không khớp** hoặc **chưa xác minh** tại mốc bằng chứng.
 
-![Bốn thẻ kết quả trên dữ liệu giả lập](docs/images/search-fixture.png)
+![Giao diện thực tế trả kết quả tìm áo đen từ camera M012 và M017 trên hai clip MOT17](docs/images/search-real.jpg)
+
+Ảnh chụp app cổng 8765 khi chạy câu **“Tìm người mặc áo đen ở đường phố và siêu thị”**. App đã tra cứu **2 clip từ 2 camera**. [Nguồn video và cách nạp](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm)
 
 ## Bắt đầu
 
-1. Cài [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Ollama](https://ollama.com/download). Mở Ollama. `uv` sẽ chuẩn bị Python 3.11 khi tạo môi trường.
-2. Chạy các lệnh theo hệ điều hành. Dùng Terminal trên macOS và PowerShell trên Windows.
-3. Mở [localhost:8765](http://127.0.0.1:8765). Trong **Kho video**, nạp một clip ngắn có người nhìn rõ. Khi clip **Sẵn sàng**, sang **Tra cứu**, chọn khu vực và nhập mô tả theo clip.
+### 1. Chuẩn bị mã nguồn và video
 
-### macOS · Terminal
+Chọn cách lấy dự án theo tài liệu bạn nhận được.
+
+- **Có gói demo của nhóm.** Giải nén ZIP và mở Terminal hoặc PowerShell trong thư mục `footage-search` chứa tệp `pyproject.toml`. Bộ 7 video nằm trong `data/demo-inputs/`.
+- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống. Lấy bộ video từ người bàn giao hoặc thử với một clip công khai theo [hướng dẫn nạp video](docs/setup.md).
 
 ```sh
 git clone https://github.com/DuongDucMinh/footage-search.git
 cd footage-search
+```
+
+### 2. Cài môi trường và kiểm tra
+
+Cài [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Ollama](https://ollama.com/download), sau đó mở Ollama. Cài [Git](https://git-scm.com/downloads) nếu dùng lộ trình clone. Chạy từ thư mục chứa `pyproject.toml`. Lần đầu, `uv` có thể tải Python 3.11 và Ollama tải Qwen3-VL khoảng 1,9 GB.
+
+**macOS · Terminal**
+
+```sh
 uv venv --python 3.11
 uv pip install --python .venv/bin/python -e ".[vision,test]"
 mkdir -p models
 curl -fL -o models/yolo11n.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
 ollama pull qwen3-vl:2b-instruct
 .venv/bin/python scripts/check-local.py
-.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765
 ```
 
-### Windows · PowerShell
+**Windows · PowerShell**
 
 ```powershell
-git clone https://github.com/DuongDucMinh/footage-search.git
-Set-Location footage-search
 uv venv --python 3.11
 uv pip install --python .venv\Scripts\python.exe -e ".[vision,test]"
 New-Item -ItemType Directory -Force models | Out-Null
 curl.exe -fL -o models\yolo11n.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
 ollama pull qwen3-vl:2b-instruct
-.\.venv\Scripts\python.exe scripts\check-local.py
-.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765
+.\.venv\Scripts\python.exe scripts/check-local.py
 ```
 
-Trên Apple Silicon, detector ưu tiên MPS khi PyTorch nhận thiết bị. Windows mặc định dùng CPU cho detector. Ollama quản lý thiết bị cho Qwen riêng. Xem [hướng dẫn cài đặt, video mẫu, CUDA và cách xử lý lỗi](docs/setup.md).
+Khi `check-local.py` báo `OK` cho model, detector, FFmpeg và SQLite, tiếp tục sang bước 3. Nếu có dòng `ERROR`, xem [xử lý lỗi](docs/setup.md#xử-lý-lỗi) rồi chạy lại lệnh kiểm tra. Bạn có thể dùng hai khối trên với môi trường ảo trực tiếp, không cần kích hoạt `.venv`.
 
-## Xem giao diện với dữ liệu giả lập
+### 3. Mở app, nạp video và tra cứu
 
-Sau khi cài extra `test`, khởi động một kho mẫu tạm để kiểm tra giao diện, xếp thẻ và mở video. Có thể chạy trên máy chưa tải model.
+Giữ Ollama chạy và khởi động app trong terminal của dự án.
 
-```sh
-# macOS
-.venv/bin/python -m uvicorn --app-dir tests fixture_server:app --host 127.0.0.1 --port 8766
-```
+| Hệ điều hành | Lệnh khởi động |
+| --- | --- |
+| macOS | `.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
+| Windows | `.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
 
-```powershell
-# Windows
-.\.venv\Scripts\python.exe -m uvicorn --app-dir tests fixture_server:app --host 127.0.0.1 --port 8766
-```
+1. Mở [Kho video](http://127.0.0.1:8765/#kho-video), chọn **Nạp clip** và điền thông tin theo [bảng 7 video demo](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Với gói của nhóm, bắt đầu bằng `MOT17-07-street-00-10.mp4`. Nếu chưa có gói, dùng [clip công khai tải trực tiếp và câu hỏi đi kèm](docs/setup.md#nạp-và-tra-cứu-một-video).
+2. Khi clip báo **Sẵn sàng**, bấm tên clip để mở Tra cứu với bộ lọc đúng nguồn. Với clip trên, gửi `Tìm người mặc áo trắng và váy xanh lá`.
+3. Mở một thẻ và kiểm tra ảnh bằng chứng, trạng thái từng điều kiện và mốc video. Giữ terminal chạy trong suốt buổi thử. Dùng `Ctrl+C` để dừng app khi xong.
 
-Mở [localhost:8766](http://127.0.0.1:8766), chọn **school** và tìm `áo sọc, mũ trắng, túi giấy`. Thẻ đầu là **G639 · first.mp4**, điểm **100%**, mở tại **1,100 giây**. Các ảnh giao diện trong tài liệu lấy từ kho mẫu này.
+**Nếu muốn thử nhiều nguồn**, nạp clip đường phố và siêu thị. Xóa bộ lọc đã chọn trước đó, rồi gửi `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi hiển thị phải gồm **M017** và **M012**.
+
+## Kiểm tra giao diện không cần model
+
+Đây là chế độ tùy chọn dành cho nhóm phát triển. Nó dùng video nền màu và kết quả chuẩn bị sẵn để thử thẻ, bộ lọc và trình phát ở cổng **8766**. Muốn nạp và xử lý video thật, dùng app ở **8765**. [Lệnh chạy chế độ kiểm thử](docs/workflow.md#kiểm-tra-giao-diện-với-kho-thử).
 
 ## Hệ thống xử lý thế nào
 
@@ -77,7 +88,7 @@ flowchart LR
 | Hiểu pipeline, model, chunking, retrieval và bằng chứng | [Kiến trúc hiện tại](docs/architecture.md) |
 | Nắm phạm vi và tiêu chí nghiệm thu | [Phạm vi dự án](docs/project.md) · [Specs](docs/specs/) |
 | Chạy test, làm việc trên nhánh và bàn giao | [Workflow phát triển](docs/workflow.md) |
-| So Qwen, BM25, dense và hybrid | [Benchmark 003](docs/benchmark-hybrid.md) · [Follow-up 004 trên MOT17](docs/benchmark-followup-004.md) |
+| Hiểu phương pháp đang dùng và các thử nghiệm | [Quyết định phương pháp](docs/search-method-decision.md) · [Benchmark 003](docs/benchmark-hybrid.md) · [Follow-up 004 trên MOT17](docs/benchmark-followup-004.md) |
 | Thiết lập coding agent | [AGENTS.md](AGENTS.md) · [Hướng dẫn client](docs/agent-setup.md) · [Bản gốc .claude](.claude/README.md) |
 
 Chạy test bằng `.venv/bin/python -m pytest -q` trên macOS hoặc `.\.venv\Scripts\python.exe -m pytest -q` trên Windows. Video, kho SQLite, weights và log thử nghiệm nằm trong các thư mục đã được Git ignore.

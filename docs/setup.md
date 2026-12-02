@@ -2,6 +2,8 @@
 
 [Cài đặt nhanh trong README](../README.md#bắt-đầu) dùng Python 3.11, `uv`, YOLO11n và Qwen3-VL 2B qua Ollama. FastAPI phục vụ cả API lẫn giao diện trong cùng tiến trình Uvicorn. SQLite được tạo lúc chạy lần đầu. `imageio-ffmpeg` cung cấp FFmpeg khi wheel có binary cho nền tảng.
 
+Dùng [README](../README.md#bắt-đầu) để cài từ đầu. Sau khi app chạy, chọn [bộ 7 video của nhóm](#nạp-bộ-7-video-demo-cho-nhóm) hoặc [một clip công khai tải trực tiếp](#nạp-và-tra-cứu-một-video).
+
 ## Chuẩn bị theo máy
 
 | Thành phần | macOS | Windows |
@@ -21,6 +23,43 @@ Dùng `uv --version` và `ollama --version` để kiểm tra cài đặt. Nếu 
 | Python, FFmpeg, SQLite FTS5, weights và tag model | `.venv/bin/python scripts/check-local.py` | `.\.venv\Scripts\python.exe scripts\check-local.py` |
 | API chạy | `curl -f http://127.0.0.1:8765/api/clips` | `Invoke-RestMethod http://127.0.0.1:8765/api/clips` |
 
+## Nạp bộ 7 video demo cho nhóm
+
+Gói ZIP dành cho nhóm chứa mã nguồn và 7 tệp nguồn trong `data/demo-inputs/`. Nếu dùng repo clone, lấy folder `data/demo-inputs/` từ người bàn giao. Video và chỉ mục SQLite nằm ngoài Git. Nếu chia sẻ gói, tải ZIP lên thư mục Drive của nhóm và cấp quyền tải cho các thành viên cần chạy.
+
+1. Chạy app theo [README](../README.md#bắt-đầu) và mở **[Kho video](http://127.0.0.1:8765/#kho-video)**.
+2. Bấm **Nạp clip**. Chọn tệp và điền **Khu vực**, **Mã camera**, **Tên camera** theo bảng. Để trống **Giờ bắt đầu ghi** cho bộ này. Mốc bằng chứng tính từ đầu từng đoạn trích.
+3. Bấm **Nạp và xử lý** cho từng tệp. Kiểm tra cả 7 dòng báo **Sẵn sàng**. Worker xử lý lần lượt, có thể tiếp tục nạp khi một clip khác đang chạy.
+4. Thử câu `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi phải gồm **M017** và **M012**. Thử thêm `Tìm người mặc áo trắng và váy xanh lá tại camera M017`, rồi mở thẻ để xem mốc bằng chứng.
+
+| Tệp trong `data/demo-inputs/` | Khu vực | Mã camera | Tên camera |
+| --- | --- | --- | --- |
+| `G639-source-00m20s-to-00m42s.mp4` | `school` | `G639` | Lối đi cạnh tòa nhà |
+| `G336-source-00m20s-to-00m42s.mp4` | `school` | `G336` | Đường vòng sân trường |
+| `G421 - Sảnh trong nhà.mp4` | `school` | `G421` | Sảnh trong nhà |
+| `G329 - Cầu thang trong nhà.mp4` | `admin` | `G329` | Cầu thang trong nhà |
+| `G507 - Phòng chờ.mp4` | `bus` | `G507` | Phòng chờ |
+| `MOT17-07-street-00-10.mp4` | `Đườg phố` | `M017` | đường phố |
+| `MOT17-12-mall-04-14.mp4` | `Mall` | `M012` | Siêu thị |
+
+`Đườg phố` giữ nguyên giá trị khu vực của kho hiện tại. Tên camera **đường phố** dùng chính tả đầy đủ để nhận diện trong câu truy vấn.
+
+Gói tái lập cùng tệp đầu vào và luồng xử lý. Khi nạp lại, app tạo tracking, caption và chỉ mục trên máy của mỗi người. Cấu hình mặc định trong gói là BM25, Qwen3-VL 2B, prompt `free_target` và khoảng cách 6 giây giữa các caption cùng track. Kho đã dùng trước đây có một số clip lập chỉ mục ở 4 giây với caption tự do, nên thẻ, mốc và thời gian chạy có thể khác. Ưu tiên kiểm tra phạm vi camera và mở bằng chứng để đối chiếu.
+
+### Kiểm tra trên giao diện
+
+Kho video dưới đây đã xử lý xong cả 7 đoạn MEVA và MOT17. Nút **Nạp clip** nằm ở góc trên bên phải. Bấm tên một clip đã sẵn sàng để giới hạn truy vấn vào clip đó.
+
+![Kho video thực tế có 7 clip ở trạng thái Sẵn sàng, với ảnh xem trước lấy từ từng video](images/library-real.jpg)
+
+Sau khi gửi câu tìm áo đen ở đường phố và siêu thị, mở thẻ **M012 · 00:06** rồi chọn **Xem mốc 00:06 trong video**. Trình phát bên dưới đã tua tới mốc đó và hiển thị khung quanh người được chọn cùng chi tiết điều kiện khớp.
+
+![Trình phát của clip MOT17-12 tại 00:06, có khung người và chi tiết khớp áo đen](images/evidence-real.jpg)
+
+### Nguồn và giấy phép
+
+Năm đoạn MEVA được cắt và mã hóa lại từ bộ dữ liệu của Kitware và IARPA, phát hành theo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Hai đoạn MOT17 được cắt từ video gốc [MOT17-07](https://motchallenge.net/sequenceVideos/MOT17-07-DPM-raw.mp4) và [MOT17-12](https://motchallenge.net/sequenceVideos/MOT17-12-DPM-raw.mp4), lần lượt ở 00:00–00:10 và 00:04–00:14. MOTChallenge công bố bộ dữ liệu theo **CC BY-NC-SA 3.0** và ghi nhận điều khoản bổ sung có thể áp dụng với sequence bên thứ ba. Gói gồm bảng nguồn của 7 đoạn. [MEVA](https://mevadata.org/) · [MOT17 và giấy phép](https://motchallenge.net/data/MOT17/#license).
+
 ## Nạp và tra cứu một video
 
 Bắt đầu với một clip khoảng 10–30 giây có người đủ gần để thấy trang phục. Có thể dùng video bạn được phép phân tích hoặc tải clip MOT17 sau. [Nguồn MOT17 và điều khoản CC BY-NC-SA 3.0](https://motchallenge.net/data/MOT17/)
@@ -38,11 +77,10 @@ curl.exe -fL -o data\demo\MOT17-09.mp4 https://motchallenge.net/sequenceVideos/M
 ```
 
 1. Mở [localhost:8765](http://127.0.0.1:8765), chọn **Kho video → Nạp clip**. Đặt khu vực `demo`, camera `MOT17-09` và chọn MP4. Giờ bắt đầu ghi là tùy chọn. Khi có giờ ghi, nhập ISO 8601 kèm múi giờ hoặc độ lệch UTC.
-2. Đợi trạng thái **Sẵn sàng**. Thời gian nạp phụ thuộc số người và số quan sát phải sinh caption. [Số đo trên MOT17](benchmark-followup-004.md).
-3. Sang **Tra cứu**, chọn khu vực `demo` và thử `người mặc áo xanh dương và đội mũ lưỡi trai trắng`. Bấm thẻ để mở mốc và đọc kết luận từng điều kiện. Báo cáo MOT17 có mốc tham chiếu ở khoảng **4 giây** trên clip này.
-4. Khi cần kết quả cố định để kiểm tra UI và player, dùng [kho giả lập](../README.md#xem-giao-diện-với-dữ-liệu-giả-lập).
+2. Theo dõi trạng thái trong Kho video. Phần trăm chạy theo các giai đoạn. Trong bước phân tích, app cập nhật theo số khung hình đã xử lý. Đợi **Sẵn sàng** để tra cứu. Thời gian nạp phụ thuộc số người và số quan sát phải sinh caption. [Số đo trên MOT17](benchmark-followup-004.md).
+3. Sang **Tra cứu** và gửi `Tìm người mặc áo xanh dương và đội mũ lưỡi trai trắng ở camera MOT17-09`. Bạn cũng có thể chọn khu vực `demo` trong **Bộ lọc thủ công**. Bấm thẻ để xem ảnh và video tại mốc. Báo cáo MOT17 có mốc tham chiếu ở khoảng **4 giây** trên clip này.
 
-![Kho video và biểu mẫu nạp clip, dùng kho giả lập](images/library-fixture.png)
+Trong **Bộ lọc thủ công**, camera hiện tên ngắn bên cạnh mã. Tên hiển thị thuộc từng khu vực và mã camera. Các tên camera MEVA mẫu mô tả cảnh nhìn thấy trong clip. Khi nạp clip, có thể đặt **Tên camera** cho nguồn. Chọn giờ ghi bằng lịch và ô giờ, rồi chọn múi giờ thiết bị hoặc độ lệch UTC phù hợp. Bỏ trống giờ để bắt đầu từ đầu ngày hoặc kết thúc vào cuối ngày.
 
 ## Cấu hình môi trường
 
@@ -68,12 +106,12 @@ $env:FOOTAGE_ROOT = Join-Path (Get-Location) "data\local-cpu-demo"
 | `FOOTAGE_TEXT_MODEL` | Cùng tag với model ảnh | Đổi model tách và chấm truy vấn. |
 | `FOOTAGE_DETECTOR` | `models/yolo11n.pt` | Weights detector ở vị trí khác. |
 | `FOOTAGE_DEVICE` | MPS nếu khả dụng trên macOS, CPU trong các trường hợp còn lại | Chọn `cpu` để kiểm tra tương thích hoặc `0` cho GPU NVIDIA đầu tiên sau khi PyTorch nhận CUDA. |
-| `FOOTAGE_CAPTION_INTERVAL` | `4` giây | Khoảng tối thiểu giữa hai caption cùng track. Tăng giá trị sẽ lấy mẫu thưa hơn. |
-| `FOOTAGE_CAPTION_STYLE` | `free` | Các biến thể `free_visible`, `free_grounded`, `free_target`, `lines`, `json` dành cho thử nghiệm. |
-| `FOOTAGE_SEARCH_METHOD` | `exhaustive` | `bm25`, `dense` hoặc `hybrid` chọn đường tìm mặc định và chuẩn bị index tương ứng lúc nạp. |
+| `FOOTAGE_CAPTION_INTERVAL` | `6` giây | Khoảng tối thiểu giữa hai caption cùng track. Tăng giá trị sẽ lấy mẫu thưa hơn. |
+| `FOOTAGE_CAPTION_STYLE` | `free_target` | `free` khôi phục prompt cũ. Các lựa chọn khác gồm `free_visible`, `free_grounded`, `lines` và `json`. |
+| `FOOTAGE_SEARCH_METHOD` | `bm25` | Chọn `exhaustive` để đối chứng bằng Qwen chấm toàn bộ. `dense` và `hybrid` chuẩn bị index tương ứng lúc nạp. |
 | `FOOTAGE_EMBEDDING_MODEL`, `FOOTAGE_EMBEDDING_REVISION` | `intfloat/multilingual-e5-small`, revision tự phân giải | Ghim model/revision để tái lập benchmark dense hoặc hybrid. |
 
-Trong UI, mở **Thử phương pháp tra cứu** để chọn BM25, dense hoặc hybrid theo truy vấn. BM25 vẫn dùng Qwen tách câu và xác minh các trường hợp cần thêm ngữ cảnh. Dense và hybrid cần extra `retrieval` và tải E5 khi cache trống.
+App dùng cấu hình tra cứu của máy chủ. Nhóm phát triển có thể so BM25, dense và hybrid qua script benchmark. BM25 dùng Qwen để tách câu và xác minh các trường hợp cần thêm ngữ cảnh. Dense và hybrid cần extra `retrieval` và tải E5 khi cache trống. [Quyết định phương pháp](search-method-decision.md).
 
 ```sh
 # macOS
@@ -92,12 +130,12 @@ uv pip install --python .venv\Scripts\python.exe -e ".[vision,test,retrieval]"
 | Triệu chứng | Kiểm tra và xử lý |
 | --- | --- |
 | Thiếu `uv` hoặc `ollama` | Cài từ trang chính thức và mở terminal mới. |
-| Ollama không phản hồi hoặc thiếu tag | Kiểm tra `/api/tags`, pull đúng model trên máy thực sự chạy Ollama, rồi chạy lại preflight. |
+| Ollama không phản hồi hoặc thiếu tag | Mở Ollama, kiểm tra `/api/tags`, chạy `ollama pull qwen3-vl:2b-instruct` trên máy chạy Ollama rồi chạy lại `check-local.py`. Nếu dùng cổng khác, đặt `FOOTAGE_OLLAMA_URL` trong cùng terminal với lệnh kiểm tra và lệnh mở app. |
 | `DLL load failed` trên Windows | Xác nhận Python 64-bit, cài [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) rồi chạy lại preflight. |
 | Thiếu weights hoặc FFmpeg | Chạy từ gốc repo, kiểm tra `models/yolo11n.pt`. Khi wheel thiếu binary tương thích, cài FFmpeg rồi đặt `IMAGEIO_FFMPEG_EXE` thành đường dẫn tuyệt đối tới chương trình. |
 | CUDA/MPS không khả dụng hoặc thiếu bộ nhớ | Thử `FOOTAGE_DEVICE=cpu` cho detector và mở lại Uvicorn. Nếu lỗi xuất phát từ Qwen, xem log của Ollama. |
-| Cổng `8765` đã được dùng | Đổi `--port 8767` rồi mở `http://127.0.0.1:8767`. |
-| Clip chờ lâu hoặc lỗi | Xem log Uvicorn, `data/local/traces.jsonl` và trạng thái trong **Kho video**. Chạy một tiến trình app cho mỗi kho. Sau khi sửa nguyên nhân, bấm **Thử lại**. |
+| Cổng `8765` đã được dùng | Mở cổng 8765 để kiểm tra app đã chạy chưa. Nếu cần chạy bản mới, dừng app ở terminal cũ bằng `Ctrl+C` rồi khởi động lại trên 8765. |
+| Clip chờ lâu hoặc lỗi | Kiểm tra trạng thái trong **Kho video**, terminal Uvicorn và `traces.jsonl` trong thư mục kho. Kho mặc định là `data/local`. Chạy một tiến trình app cho mỗi kho. Sau khi sửa nguyên nhân, bấm **Thử lại**. |
 | Clip cũ thiếu khung theo người | Chọn **Tạo khung theo dõi** trong **Kho video**. |
 | Tra cứu không có thẻ hoặc chỉ khớp một phần | Kiểm tra khu vực, camera, giờ ghi và trạng thái từng điều kiện. Thuộc tính bị che hoặc thiếu trong caption được ghi **chưa xác minh**. |
 | Dense/hybrid lỗi tải E5 | Kiểm tra extra `retrieval`, kết nối tới Hugging Face và cache hoặc revision đã ghim. |
