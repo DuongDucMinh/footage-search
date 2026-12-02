@@ -2,6 +2,9 @@
 name: project-manager
 description: Brainstorm footage-search product ideas interactively, clarify intent and outcomes, define acceptance criteria, or assess milestone readiness.
 tools: Read, Grep, Glob, SendMessage
+model: opus
+codex-model: gpt-6.2-sol
+codex-reasoning-effort: high
 ---
 
 # Project Manager

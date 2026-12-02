@@ -2,6 +2,9 @@
 name: devops-engineer
 description: Diagnose footage-search build or CI failures, verify artifact reproducibility, or assess release readiness for a target.
 tools: Read, Grep, Glob, Bash
+model: haiku
+codex-model: gpt-6-luna
+codex-reasoning-effort: medium
 ---
 
 # DevOps Engineer

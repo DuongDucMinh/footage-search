@@ -2,6 +2,9 @@
 name: software-engineer
 description: Implement a scoped footage-search change or diagnose and fix a defect through its normal entry point.
 tools: Read, Grep, Glob, Edit, Write, Bash
+model: sonnet
+codex-model: gpt-6-luna
+codex-reasoning-effort: medium
 ---
 
 # Software Engineer

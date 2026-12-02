@@ -19,4 +19,5 @@ Dự án thử nghiệm tra soát video theo mô tả ngoại hình và bằng c
 - Giữ footage thật, dữ liệu cá nhân, model weights, token và output lớn ngoài Git. Dùng fixture nhỏ, giả lập hoặc có quyền sử dụng rõ ràng. Mặc định dùng dữ liệu giả lập khi thử pipeline.
 - Khi đổi hành vi quan sát được, cập nhật spec liên quan và chạy kiểm tra theo acceptance ID. Khi đổi hợp đồng giữa module, cập nhật tài liệu kiến trúc và ghi lại trade-off nếu quyết định có ảnh hưởng lâu dài.
 - Với thay đổi tài liệu, kiểm tra link nội bộ bị tác động và whitespace. Khi có test runner, dùng lệnh từ README hoặc manifest và ghi rõ kết quả thực tế. Nêu phần chưa kiểm chứng khi bàn giao.
+- Khi người dùng sửa một giả định ảnh hưởng kết quả hoặc khi QA phát hiện lỗi có thể lặp lại, áp dụng [quy trình cập nhật từ lỗi](docs/workflow.md#cập-nhật-từ-lỗi-đã-xác-minh) trước khi bàn giao. Khi sửa một luồng đã có hồi quy, đọc test và hướng dẫn liên quan để dùng lại bài học.
 - Khi đổi skill, command, rule hoặc role, sửa bản gốc trong `.claude/`, chạy `python3 -I scripts/sync-ai-config.py` và kiểm tra lại với `--check`.

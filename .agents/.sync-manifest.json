@@ -20,11 +20,11 @@
   ".agents/skills/unit-tests/SKILL.md": "15bfee688e1a3f3c69a852a430b52a8066c30f5f2b6b38f9b5a01265e04027c5",
   ".agents/skills/unit-tests/agents/openai.yaml": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
   ".agents/skills/verify-change/SKILL.md": "91b4752891b1f4d2908e957a78271f073f9c6754d0b62c5d99477070951f244f",
-  ".codex/agents/devops-engineer.toml": "63367dcaa5b1e01845346f64e95a7ff5bd8a335dcec4df2605f79300d19022b0",
-  ".codex/agents/project-manager.toml": "902e072199808e9f5acdff6468ecc30fd5a1e9a702415ba02319fce1eff83751",
-  ".codex/agents/qa-test-engineer.toml": "61220c1fddcc68ed4df0a5b7c246e6b1ee6048e244b26e2055eb4f09d63cf35d",
-  ".codex/agents/researcher.toml": "6f7b2d75a3ee03ed324e04b7edae2dae193a16cbdff9a0788a27078bfae10531",
-  ".codex/agents/software-engineer.toml": "fcfc90152e1b2e6a5089f76206a70df4cb7f1945aa24da12047585967d6ce36f",
-  ".codex/agents/sre-ops-engineer.toml": "0305914d2f395a0b559bf7876a1acabb5108aa8677c1d6a75d1f261632d4d38c",
-  ".codex/agents/ui-ux-designer.toml": "b938f5988a181fed0baaf508644edc4e57626316832919961f033b925a55521f"
+  ".codex/agents/devops-engineer.toml": "2e384facecaace8fcf073a0ee84b211ac33f68ffde3e1c0ae57f5d1e10902c5d",
+  ".codex/agents/project-manager.toml": "e1296ed7623e1b1a5bfabd561f787d688092bf2e2fc526271eb423c1e050dc28",
+  ".codex/agents/qa-test-engineer.toml": "4f934720777cf6d85af353d0a2f52487d2b8bd72a3572761504e2288e25c7386",
+  ".codex/agents/researcher.toml": "2cb1bebb93a5c3782ac4b63ff3b1798ac2a97505e814521c69d0b7aa1cc4c2e1",
+  ".codex/agents/software-engineer.toml": "9c0a43509897aaf5523b4138f6d1f729b05ab07acb3c79c30691c769f78470d5",
+  ".codex/agents/sre-ops-engineer.toml": "8b1b468dc672f4e9588b686f12051bfc1961e99c756843871acb76a0951c4303",
+  ".codex/agents/ui-ux-designer.toml": "17a5bb6fe6cb8671b09522336d10795e97c99bce56e1d84d4dd77a4d8034c3ba"
 }

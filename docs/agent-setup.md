@@ -1,6 +1,6 @@
 # Cấu hình Claude Code, Codex và Antigravity
 
-Mở ở thư mục gốc của repo. [AGENTS.md](../AGENTS.md) giữ quy tắc chung. Với Claude Code, có thể dùng `CLAUDE.md` import `@AGENTS.md` khi repo có file đó. Mỗi client nhận các định dạng sau.
+Mở ở thư mục gốc của repo. [AGENTS.md](../AGENTS.md) giữ quy tắc chung. Claude Code nhận các quy tắc đó qua [CLAUDE.md](../CLAUDE.md). Mỗi client nhận các định dạng sau.
 
 | Thành phần | Chỉnh tay ở đâu | Công cụ đọc |
 | --- | --- | --- |
@@ -25,6 +25,19 @@ python3 -I scripts/sync-ai-config.py --check
 `--check` chỉ đọc và trả mã lỗi khi cần sinh lại. [Danh mục tự sinh](../.agents/.sync-manifest.json) ghi các đường dẫn và hash để script cập nhật hoặc dọn đúng các file mình sở hữu. Khi gặp file sửa tay, script báo đường dẫn xung đột. Chuyển phần cần giữ vào nguồn và di chuyển file xung đột ra khỏi đường dẫn tự sinh trước khi chạy lại. Commit nguồn và đầu ra cùng nhau.
 
 Frontmatter dùng các trường đơn dòng `name` và `description` cho skills và roles. Rules hỗ trợ `paths` dạng danh sách chuỗi. Antigravity nhận `trigger: glob` cho rule có `paths` và `trigger: model_decision` cho các rule còn lại. File Antigravity include rule gốc để giữ một bản nội dung. Prompts của command nên dùng đường dẫn tính từ root vì skill tự sinh nằm ở vị trí khác. Các trường riêng của Claude, ví dụ `tools`, giữ ở nguồn. Bộ đồng bộ đọc file Markdown định nghĩa role trực tiếp trong `.claude/agents/`. Giữ tên frontmatter duy nhất. TOML Codex nhận mô tả và nội dung role. Sandbox và approval của Codex theo phiên cha. Chế độ chỉ đọc của QA trong sổ tay là hướng dẫn hành vi, còn giới hạn thực thi đến từ runtime của client.
+
+## Model theo vai trò
+
+Khai báo `model` cho Claude Code và `codex-model`, `codex-reasoning-effort` cho Codex ngay trong frontmatter của role ở `.claude/agents/`. Script sinh hai trường tương ứng `model` và `model_reasoning_effort` trong TOML Codex.
+
+| Role | Codex | Reasoning effort | Claude Code |
+| --- | --- | --- | --- |
+| `project-manager` | `gpt-6.2-sol` | `high` | `opus` |
+| `researcher` | `gpt-6.2-sol` | `medium` | `sonnet` |
+| `software-engineer` | `gpt-6-luna` | `medium` | `sonnet` |
+| `ui-ux-designer`, `qa-test-engineer`, `devops-engineer`, `sre-ops-engineer` | `gpt-6-luna` | `medium` | `haiku` |
+
+Với task nhỏ, chủ phiên có thể làm trực tiếp. Giao task triển khai cho Luna khi đã có spec và điều kiện kiểm tra. Khi cần lập kế hoạch, phân tích lỗi qua nhiều module hoặc đổi hợp đồng, dùng phiên chính chạy Sol hoặc giao phần chốt scope và kế hoạch cho `project-manager`. Trong Codex, file của role ưu tiên hơn model yêu cầu lúc spawn. Plan mode của phiên chính dùng cấu hình của phiên chính. Các skill không tự chuyển model. [Codex Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [Claude Code subagents](https://code.claude.com/docs/en/sub-agents#choose-a-model).
 
 ## Dùng trong Codex
 

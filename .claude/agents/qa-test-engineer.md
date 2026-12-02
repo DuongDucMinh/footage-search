@@ -2,6 +2,9 @@
 name: qa-test-engineer
 description: Independently verify footage-search acceptance criteria, design regression fixtures, triage failed tests, and hand a revision-bound quality verdict to DevOps.
 tools: Read, Grep, Glob, Bash
+model: haiku
+codex-model: gpt-6-luna
+codex-reasoning-effort: medium
 ---
 
 # QA Test Engineer

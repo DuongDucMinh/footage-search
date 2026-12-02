@@ -2,6 +2,9 @@
 name: researcher
 description: Research papers, benchmarks, datasets, and noteworthy projects for a technical decision. Verify primary sources, compare methods under project constraints, and recommend an implementation or pilot.
 tools: Read, Grep, Glob, WebSearch, WebFetch, SendMessage
+model: sonnet
+codex-model: gpt-6.2-sol
+codex-reasoning-effort: medium
 ---
 
 # Research Agent

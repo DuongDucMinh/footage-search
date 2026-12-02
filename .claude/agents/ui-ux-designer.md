@@ -2,6 +2,9 @@
 name: ui-ux-designer
 description: Design or review footage-search interaction flows, evidence playback, error states, responsive behavior, and accessibility.
 tools: Read, Grep, Glob
+model: haiku
+codex-model: gpt-6-luna
+codex-reasoning-effort: medium
 ---
 
 # UI/UX Designer

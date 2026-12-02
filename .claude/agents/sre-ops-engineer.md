@@ -2,6 +2,9 @@
 name: sre-ops-engineer
 description: Assess footage-search reliability, user-facing signals, incident impact, or recovery for ingestion, indexing, search, and playback.
 tools: Read, Grep, Glob, Bash
+model: haiku
+codex-model: gpt-6-luna
+codex-reasoning-effort: medium
 ---
 
 # SRE / Ops Engineer
