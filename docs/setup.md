@@ -25,14 +25,14 @@ Dùng `uv --version` và `ollama --version` để kiểm tra cài đặt. Nếu 
 
 ## Nạp bộ 7 video demo cho nhóm
 
-Gói ZIP dành cho nhóm chứa mã nguồn và 7 tệp nguồn trong `data/demo-inputs/`. Nếu dùng repo clone, lấy folder `data/demo-inputs/` từ người bàn giao. Video và chỉ mục SQLite nằm ngoài Git. Nếu chia sẻ gói, tải ZIP lên thư mục Drive của nhóm và cấp quyền tải cho các thành viên cần chạy.
+Bảy tệp video nguồn nằm trong thư mục `demo-videos/` của repo. Nếu dùng gói ZIP đã nhận trước đây, chúng nằm trong `data/demo-inputs/`. Mỗi máy tạo kho SQLite và chỉ mục riêng khi nạp clip.
 
 1. Chạy app theo [README](../README.md#bắt-đầu) và mở **[Kho video](http://127.0.0.1:8765/#kho-video)**.
 2. Bấm **Nạp clip**. Chọn tệp và điền **Khu vực**, **Mã camera**, **Tên camera** theo bảng. Để trống **Giờ bắt đầu ghi** cho bộ này. Mốc bằng chứng tính từ đầu từng đoạn trích.
 3. Bấm **Nạp và xử lý** cho từng tệp. Kiểm tra cả 7 dòng báo **Sẵn sàng**. Worker xử lý lần lượt, có thể tiếp tục nạp khi một clip khác đang chạy.
 4. Thử câu `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi phải gồm **M017** và **M012**. Thử thêm `Tìm người mặc áo trắng và váy xanh lá tại camera M017`, rồi mở thẻ để xem mốc bằng chứng.
 
-| Tệp trong `data/demo-inputs/` | Khu vực | Mã camera | Tên camera |
+| Tệp trong `demo-videos/` | Khu vực | Mã camera | Tên camera |
 | --- | --- | --- | --- |
 | `G639-source-00m20s-to-00m42s.mp4` | `school` | `G639` | Lối đi cạnh tòa nhà |
 | `G336-source-00m20s-to-00m42s.mp4` | `school` | `G336` | Đường vòng sân trường |

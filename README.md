@@ -13,7 +13,7 @@ Tra cứu người trong video đã ghi bằng mô tả ngoại hình tiếng Vi
 Chọn cách lấy dự án theo tài liệu bạn nhận được.
 
 - **Có gói demo của nhóm.** Giải nén ZIP và mở Terminal hoặc PowerShell trong thư mục `footage-search` chứa tệp `pyproject.toml`. Bộ 7 video nằm trong `data/demo-inputs/`.
-- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống. Lấy bộ video từ người bàn giao hoặc thử với một clip công khai theo [hướng dẫn nạp video](docs/setup.md).
+- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống và 7 video nguồn trong `demo-videos/`. Nạp các video theo [hướng dẫn](docs/setup.md).
 
 ```sh
 git clone https://github.com/DuongDucMinh/footage-search.git
