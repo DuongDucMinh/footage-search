@@ -13,6 +13,7 @@
 /data/
 /models/
 /artifacts/
+/demo-videos/*.mp4
 
 # Local caches and build outputs
 .DS_Store

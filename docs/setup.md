@@ -25,7 +25,17 @@ Dùng `uv --version` và `ollama --version` để kiểm tra cài đặt. Nếu 
 
 ## Nạp bộ 7 video demo cho nhóm
 
-Bảy tệp video nguồn nằm trong thư mục `demo-videos/` của repo. Nếu dùng gói ZIP đã nhận trước đây, chúng nằm trong `data/demo-inputs/`. Mỗi máy tạo kho SQLite và chỉ mục riêng khi nạp clip.
+Bộ video nằm trong `demo-videos/video-mau.zip`. Sau khi clone repo, chạy lệnh tương ứng từ thư mục gốc dự án để giải nén 7 tệp vào cùng thư mục `demo-videos/`.
+
+```sh
+unzip -n demo-videos/video-mau.zip -d demo-videos
+```
+
+```powershell
+Expand-Archive -LiteralPath .\demo-videos\video-mau.zip -DestinationPath .\demo-videos
+```
+
+Nếu đã có video giải nén từ trước, kiểm tra nội dung thư mục trước khi chạy lại. Với gói ZIP bàn giao đã nhận trước đây, video nằm trong `data/demo-inputs/`. Mỗi máy tạo kho SQLite và chỉ mục riêng khi nạp clip.
 
 1. Chạy app theo [README](../README.md#bắt-đầu) và mở **[Kho video](http://127.0.0.1:8765/#kho-video)**.
 2. Bấm **Nạp clip**. Chọn tệp và điền **Khu vực**, **Mã camera**, **Tên camera** theo bảng. Để trống **Giờ bắt đầu ghi** cho bộ này. Mốc bằng chứng tính từ đầu từng đoạn trích.
