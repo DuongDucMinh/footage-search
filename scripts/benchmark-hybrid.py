@@ -82,13 +82,19 @@ def ratio(num, den):
 
 def rank_metrics(row, case, top_k):
     expected = set(case.get("expected_evidence_ids", []))
+    pool_positive = set(case.get("pool_positive_evidence_ids", []))
     forbidden = set(case.get("forbidden_full_match_ids", []))
     judged = set(case.get("judged_evidence_ids", []))
     if judged:
         judged.update(expected)
     top = [card["evidence_id"] for card in row["results"][:top_k]]
-    full = {card["evidence_id"] for card in row["results"] if card["matched_count"] == card["condition_count"]}
+    full = {card["evidence_id"] for card in row["results"]
+            if card["condition_count"] > 0 and card["matched_count"] == card["condition_count"]}
     full_hits = expected & full & set(top)
+    full_top = full & set(top)
+    # Only explicit positive and negative judgments resolve a full-match claim.
+    # Unknown and unjudged evidence must not enter the denominator.
+    resolved_full = full_top & (expected | pool_positive | forbidden)
     debug = row.get("trace", {}).get("debug", {})
     shortlist = debug.get("shortlist")
     if shortlist is None and row["variant"] == "exhaustive":
@@ -106,6 +112,10 @@ def rank_metrics(row, case, top_k):
         "mrr_at_k": (1 / first_hit if first_hit else 0) if expected else None,
         "judged_precision_at_k": ratio(len(expected & set(top)), len(judged & set(top))) if judged else None,
         "judged_results_at_k": len(judged & set(top)),
+        "full_match_precision_at_k": ratio(len(full_top & (expected | pool_positive)), len(resolved_full)),
+        "full_match_judged_at_k": len(resolved_full),
+        "full_match_correct_at_k": len(full_top & (expected | pool_positive)),
+        "full_match_unresolved_at_k": len(full_top - resolved_full),
         "shortlist_recall": ratio(len(expected & shortlist), len(expected)) if shortlist is not None else None,
         "expected_missed_shortlist": sorted(expected - shortlist) if shortlist is not None else None,
         "expected_missed_branches": {
@@ -378,6 +388,11 @@ def summarize(args, rows):
                 shortlist_recall=mean(row.get("shortlist_recall") for row in measured),
                 judged_precision_at_k=mean(row.get("judged_precision_at_k") for row in measured),
                 judged_results_at_k=sum(row.get("judged_results_at_k", 0) for row in measured),
+                full_match_precision_at_k=ratio(
+                    sum(row.get("full_match_correct_at_k", 0) for row in measured),
+                    sum(row.get("full_match_judged_at_k", 0) for row in measured)),
+                full_match_judged_at_k=sum(row.get("full_match_judged_at_k", 0) for row in measured),
+                full_match_unresolved_at_k=sum(row.get("full_match_unresolved_at_k", 0) for row in measured),
                 forbidden_full_matches=sum(len(row.get("forbidden_full_matches", [])) for row in measured),
                 forbidden_full_verdicts=sum(len(row.get("forbidden_full_verdicts", [])) for row in measured),
                 negative_cases=sum(row.get("negative_case_passed") is not None for row in measured),
