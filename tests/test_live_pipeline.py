@@ -3,12 +3,28 @@ from __future__ import annotations
 
 from threading import Event, Thread
 import time
+import builtins
 
 import cv2
 import numpy as np
 
 from footage_search.live.local import LiveRemote, RemoteError
 from footage_search.live.pipeline import FramePipeline
+
+
+def test_injected_detector_can_select_cpu_without_torch_on_macos(monkeypatch):
+    from footage_search import worker
+    real_import = builtins.__import__
+
+    def without_torch(name, *args, **kwargs):
+        if name == "torch.backends":
+            raise ModuleNotFoundError("No module named 'torch'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.delenv("FOOTAGE_DEVICE", raising=False)
+    monkeypatch.setattr(worker.sys, "platform", "darwin")
+    monkeypatch.setattr(builtins, "__import__", without_torch)
+    assert worker.detector_device() == "cpu"
 
 
 class FakeIds:

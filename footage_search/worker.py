@@ -55,10 +55,14 @@ def detector_device():
     if configured:
         return configured
     if sys.platform == "darwin":
-        from torch.backends import mps
-
-        if mps.is_available():
-            return "mps"
+        try:
+            from torch.backends import mps
+        except ImportError:
+            # The lightweight test profile can inject a detector without torch.
+            pass
+        else:
+            if mps.is_available():
+                return "mps"
     return "cpu"
 
 

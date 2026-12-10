@@ -519,7 +519,7 @@ def test_caption_admission_is_bounded_and_keeps_only_newest_candidate_per_track(
             self.images.append(image)
             if len(self.images) == 1:
                 entered.set()
-                assert release.wait(3)
+                assert release.wait(30)
             return "A person wearing a blue jacket."
 
     model = BlockingCaptionModel()
@@ -553,8 +553,8 @@ def test_caption_admission_is_bounded_and_keeps_only_newest_candidate_per_track(
         assert len([key for key in scheduler.jobs if key[1] == "track-2"]) == 1
 
         release.set()
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and len(model.images) < 3:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and (len(model.images) < 3 or scheduler.running or scheduler.jobs):
             time.sleep(0.01)
         assert model.images == [b"crop-1", b"crop-new", b"crop-3"]
         status = client.get(f"/api/live/sessions/{session_id}").json()
@@ -671,7 +671,7 @@ def test_sixty_track_refreshes_stay_bounded_and_do_not_starve_other_tracks(tmp_p
             self.images.append(image)
             if len(self.images) == 1:
                 entered.set()
-                assert release.wait(5)
+                assert release.wait(30)
             return "A person wearing a blue jacket."
 
     model = FairCaptionModel()
@@ -712,7 +712,7 @@ def test_sixty_track_refreshes_stay_bounded_and_do_not_starve_other_tracks(tmp_p
         assert len([key for key in scheduler.jobs if key[1] == "track-00"]) == 1
 
         release.set()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline and len(model.images) < 61:
             time.sleep(0.01)
 

@@ -76,7 +76,8 @@ class FakeSegmenter:
 def test_local_chunk_ack_distinguishes_spool_from_cloud_and_retries(tmp_path, monkeypatch):
     cloud = FakeCloud()
     monkeypatch.setattr("footage_search.live.local.PersistentSegmenter", FakeSegmenter)
-    app = create_app(tmp_path, FixtureEngine(), worker=False, live_backend=cloud)
+    app = create_app(tmp_path, FixtureEngine(), worker=False, live_backend=cloud,
+                     live_detector=object())
 
     with TestClient(app) as client:
         created = client.post("/api/live/sessions", json={"area": "school", "camera": "G001"})
@@ -116,7 +117,8 @@ def test_local_chunk_ack_distinguishes_spool_from_cloud_and_retries(tmp_path, mo
 def test_local_chunk_retains_unacknowledged_spool_when_cloud_is_down(tmp_path, monkeypatch):
     cloud = FakeCloud()
     monkeypatch.setattr("footage_search.live.local.PersistentSegmenter", FakeSegmenter)
-    app = create_app(tmp_path, FixtureEngine(), worker=False, live_backend=cloud)
+    app = create_app(tmp_path, FixtureEngine(), worker=False, live_backend=cloud,
+                     live_detector=object())
 
     with TestClient(app) as client:
         session_id = client.post("/api/live/sessions", json={"area": "school", "camera": "G001"}).json()["session_id"]
