@@ -19,7 +19,7 @@ from footage_search.captions import STYLES, TEXT_STYLES, decode_caption, format_
 from footage_search.models import ModelError
 from footage_search.retrieval import prepare_index
 from footage_search.tracing import Trace
-from footage_search.visuals import TRACK_GAP_MS, write_preview
+from footage_search.visuals import TRACK_GAP_MS, has_other_person_overlap, write_preview
 
 
 logger = logging.getLogger(__name__)
@@ -123,9 +123,16 @@ def _process(store, model, job, stopped, trace):
     caption_style = os.environ.get("FOOTAGE_CAPTION_STYLE", "free_target")
     if caption_style not in STYLES:
         raise ValueError(f"FOOTAGE_CAPTION_STYLE cần là một trong: {', '.join(STYLES)}.")
+    caption_context = os.environ.get("FOOTAGE_CAPTION_CONTEXT", "crop")
+    if caption_context not in {"crop", "scene_marked"}:
+        raise ValueError("FOOTAGE_CAPTION_CONTEXT cần là crop hoặc scene_marked.")
+    if caption_context == "scene_marked" and caption_style != "free_target":
+        raise ValueError("FOOTAGE_CAPTION_CONTEXT=scene_marked hiện chỉ hỗ trợ FOOTAGE_CAPTION_STYLE=free_target.")
     preindex = os.environ.get("FOOTAGE_SEARCH_METHOD", "bm25")
-    trace.data["settings"].update(vlm=model.model, caption_style=caption_style, preindex=preindex)
+    trace.data["settings"].update(vlm=model.model, caption_style=caption_style,
+                                   caption_context=caption_context, preindex=preindex)
     trace.data["counts"]["caption_format_errors"] = 0
+    trace.data["counts"]["caption_context_fallbacks"] = 0
 
     capture = cv2.VideoCapture(str(video))
     total_frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
@@ -164,7 +171,10 @@ def _process(store, model, job, stopped, trace):
             track_ids = result.boxes.id.int().cpu().tolist()
             boxes = result.boxes.xyxy.int().cpu().tolist()
             height, width = frame.shape[:2]
-            for tracker_id, (left, top, right, bottom) in zip(track_ids, boxes):
+            clean_boxes = []
+            for left, top, right, bottom in boxes:
+                clean_boxes.append((max(left, 0), max(top, 0), min(right, width), min(bottom, height)))
+            for detection_index, (tracker_id, (left, top, right, bottom)) in enumerate(zip(track_ids, clean_boxes)):
                 left, top = max(left, 0), max(top, 0)
                 right, bottom = min(right, width), min(bottom, height)
                 if right <= left or bottom <= top:
@@ -180,6 +190,8 @@ def _process(store, model, job, stopped, trace):
                 if track_id in last_caption and offset_ms - last_caption[track_id] < interval_ms:
                     continue
                 crop = frame[top:bottom, left:right]
+                other_boxes = [box for index, box in enumerate(clean_boxes) if index != detection_index]
+                overlap_detected = has_other_person_overlap((left, top, right, bottom), other_boxes)
                 crop_height, crop_width = crop.shape[:2]
                 if max(crop_height, crop_width) > 560:
                     scale = 560 / max(crop_height, crop_width)
@@ -192,7 +204,16 @@ def _process(store, model, job, stopped, trace):
                 image = base64.b64encode(image_bytes).decode()
                 start = monotonic()
                 with trace.measure("caption"):
-                    raw = model.caption(image) if caption_style == "free" else model.caption_variant(image, caption_style)
+                    if caption_context == "scene_marked":
+                        marked_scene = _encode_marked_scene(frame, (left, top, right, bottom), cv2)
+                        contextual_caption = getattr(model, "caption_scene_marked", None)
+                        if marked_scene is not None and contextual_caption is not None:
+                            raw = contextual_caption(marked_scene, image, caption_style)
+                        else:
+                            trace.data["counts"]["caption_context_fallbacks"] += 1
+                            raw = model.caption_variant(image, caption_style)
+                    else:
+                        raw = model.caption(image) if caption_style == "free" else model.caption_variant(image, caption_style)
                 description_seconds += monotonic() - start
                 with trace.measure("parse_chunk"):
                     facts, parsed = decode_caption(raw, caption_style)
@@ -222,9 +243,28 @@ def _process(store, model, job, stopped, trace):
              "vlm_s": round(description_seconds, 2), "total_s": round(monotonic() - started, 2),
              "observations": len(observations), "caption_format_errors": trace.data["counts"]["caption_format_errors"]}
     config = {"detector": weights, "device": device, "vlm": model.model, "tracking_fps": FPS / 4,
-              "caption_interval_ms": interval_ms, "caption_style": caption_style}
+              "caption_interval_ms": interval_ms, "caption_style": caption_style,
+              "caption_context": caption_context}
     (destination / "tracks.json").write_text(json.dumps(tracks, separators=(",", ":")))
     with trace.measure("publish"):
         store.publish(run_id, job["clip_id"], round(frame_index * 1000 / FPS), "full",
                       json.dumps(stats), json.dumps(config), observations)
     logger.info("Clip %s sẵn sàng: %s", job["clip_id"], stats)
+
+
+def _encode_marked_scene(frame, box, cv2):
+    """Encode the same source frame with a green target box for the opt-in context pilot."""
+    try:
+        scene = frame.copy()
+        left, top, right, bottom = (int(value) for value in box)
+        cv2.rectangle(scene, (left, top), (right, bottom), (0, 255, 0), max(2, round(min(scene.shape[:2]) / 120)))
+        height, width = scene.shape[:2]
+        scale = min(1.0, 960 / max(height, width))
+        if scale < 1:
+            scene = cv2.resize(scene, (round(width * scale), round(height * scale)))
+        encoded_ok, image = cv2.imencode(".jpg", scene, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        if not encoded_ok:
+            return None
+        return base64.b64encode(image.tobytes()).decode()
+    except (AttributeError, TypeError, ValueError, cv2.error):
+        return None

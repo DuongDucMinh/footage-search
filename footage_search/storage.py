@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -124,6 +125,41 @@ class Store:
             if latest["status"] in ("queued", "running"):
                 raise ValueError
             return self._queue(db, clip_id)
+
+    def delete_clip(self, clip_id):
+        """Delete one inactive clip and its private media and retrieval rows."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            clip = db.execute("SELECT source FROM clips WHERE clip_id = ?", (clip_id,)).fetchone()
+            if clip is None:
+                raise KeyError(clip_id)
+            if db.execute("SELECT 1 FROM runs WHERE clip_id = ? AND status = 'running'", (clip_id,)).fetchone():
+                raise ValueError("Video đang xử lý. Hãy đợi xử lý xong trước khi xóa.")
+            runs = [row[0] for row in db.execute("SELECT run_id FROM runs WHERE clip_id = ?", (clip_id,))]
+            # Never follow database paths outside the application's media directories.
+            run_root = (self.root / "runs").resolve()
+            run_paths = [(run_root / run).resolve() for run in runs]
+            if any(path.parent != run_root for path in run_paths):
+                raise ValueError("Đường dẫn video không hợp lệ; không thể xóa.")
+            source_root = (self.root / "sources").resolve()
+            source = (self.root / clip["source"]).resolve()
+            shared = db.execute("SELECT 1 FROM clips WHERE source = ? AND clip_id != ?", (clip["source"], clip_id)).fetchone()
+            for path in run_paths:
+                if path.exists():
+                    shutil.rmtree(path)
+            if source.parent == source_root and not shared:
+                source.unlink(missing_ok=True)
+            evidence_query = "SELECT evidence_id FROM observations WHERE run_id IN (SELECT run_id FROM runs WHERE clip_id = ?)"
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
+            for table in ("pilot_bm25_whole_v4", "pilot_bm25_chunk_v4"):
+                if table in tables:
+                    if "pilot_bm25_keys" in tables:
+                        db.execute(f"DELETE FROM pilot_bm25_keys WHERE id IN (SELECT id FROM {table} WHERE evidence_id IN ({evidence_query}))", (clip_id,))
+                    db.execute(f"DELETE FROM {table} WHERE evidence_id IN ({evidence_query})", (clip_id,))
+            db.execute(f"DELETE FROM caption_details WHERE evidence_id IN ({evidence_query})", (clip_id,))
+            db.execute("DELETE FROM observations WHERE run_id IN (SELECT run_id FROM runs WHERE clip_id = ?)", (clip_id,))
+            db.execute("DELETE FROM runs WHERE clip_id = ?", (clip_id,))
+            db.execute("DELETE FROM clips WHERE clip_id = ?", (clip_id,))
 
     def claim(self):
         with self.connect() as db:

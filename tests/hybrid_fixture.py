@@ -34,6 +34,17 @@ def seed(store, *, style="legacy"):
                 row["facts"] = parse_caption("\n".join(item["lines"]), "lines")
             observations.append(row)
         store.publish(job["run_id"], clip_id, 10_000, "full", "{}", "{}", observations)
+        # These observations represent current, fully isolated detector crops.
+        # Give search the same-frame boxes required by the target-isolation guard.
+        tracks = {}
+        for index, item in enumerate(observations):
+            left = 0.04 + index * 0.18
+            tracks.setdefault(str(item["track_id"]), []).append(
+                [item["offset_ms"], left, 0.1, left + 0.12, 0.9]
+            )
+        run_dir = store.root / "runs" / job["run_id"]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "tracks.json").write_text(json.dumps(tracks), encoding="utf-8")
 
 
 FIXTURE_VERDICTS = {

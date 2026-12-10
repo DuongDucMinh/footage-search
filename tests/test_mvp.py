@@ -270,22 +270,34 @@ def test_track_frames_clip_previews_and_legacy_mvp_08(tmp_path):
     with TestClient(create_app(tmp_path, FixtureEngine(), worker=False)) as client:
         run_ids = seed(client.app.state.store, create_media=True)
         first, second = run_ids["first"], run_ids["second"]
+        # Keep this run as a legacy example with no tracking metadata.
+        (tmp_path / "runs" / second / "tracks.json").unlink()
         legacy = client.get(f"/api/evidence/{second}/b").json()
         assert legacy["samples"] == []
         assert [(frame["evidence_id"], frame["box"]) for frame in legacy["frames"]] == [("b", None)]
 
         samples = [[2100, .1, .2, .4, .8], [3200, .2, .2, .5, .8]]
         directory = tmp_path / "runs" / first
-        (directory / "tracks.json").write_text(json.dumps({"split": samples, "shared": [[1100, .3, .1, .5, .9]], "adjacent": [[3367, *samples[1][1:]]]}))
+        (directory / "tracks.json").write_text(json.dumps({
+            "split": [samples[0], [2100, *samples[0][1:]], samples[1],
+                      [4000, 0, 0, 0, 0], [5000, 0, 0, 1]],
+            "shared": [[1100, .3, .1, .5, .9]],
+            "adjacent": [[3367, *samples[1][1:]]],
+        }))
         gallery = client.get(f"/api/evidence/{first}/d2").json()
-        assert gallery["samples"] == [samples[1]]
-        assert gallery["intervals"] == [{"start_ms": 3200, "end_ms": 3200}]
+        assert gallery["track_id"] == "split"
+        assert gallery["samples"] == samples
+        assert gallery["intervals"] == [
+            {"start_ms": 2100, "end_ms": 2100},
+            {"start_ms": 3200, "end_ms": 3200},
+        ]
         assert gallery["linked"] is False
-        assert [frame["evidence_id"] for frame in gallery["frames"]] == ["d2"]
-        assert gallery["frames"][0]["offset_ms"] == 3200
-        assert gallery["frames"][0]["box"] == samples[1][1:]
+        assert [frame["evidence_id"] for frame in gallery["frames"]] == ["d1", "d2"]
+        assert [(frame["offset_ms"], frame["box"]) for frame in gallery["frames"]] == [
+            (2100, samples[0][1:]), (3200, samples[1][1:]),
+        ]
         assert client.get(f"/api/evidence/{second}/d2").status_code == 404
-        assert client.get(gallery["frames"][0]["url"]).content.startswith(b"\xff\xd8")
+        assert client.get(gallery["frames"][1]["url"]).content.startswith(b"\xff\xd8")
 
         clips = {item["clip_id"]: item for item in client.get("/api/clips").json()}
         assert clips["first"]["has_tracking"]

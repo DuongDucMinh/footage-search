@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -7,6 +8,20 @@ from imageio_ffmpeg import get_ffmpeg_exe
 
 
 TRACK_GAP_MS = 500
+
+
+def boxes_overlap(target, other):
+    """Return whether two (left, top, right, bottom) detection boxes intersect."""
+    left = max(float(target[0]), float(other[0]))
+    top = max(float(target[1]), float(other[1]))
+    right = min(float(target[2]), float(other[2]))
+    bottom = min(float(target[3]), float(other[3]))
+    return right > left and bottom > top
+
+
+def has_other_person_overlap(target, boxes):
+    """Flag any other detected person box intersecting the target box."""
+    return any(boxes_overlap(target, other) for other in boxes)
 
 
 def snapshot(source: Path, output: Path, offset_ms: int):
@@ -36,15 +51,77 @@ def snapshot(source: Path, output: Path, offset_ms: int):
 
 
 def playback_track(directory: Path, track_id: str, offset_ms: int):
+    """Return this track's complete, ordered samples for gap-aware playback.
+
+    Intervals are a presentation concern: callers split these samples at
+    TRACK_GAP_MS and must never connect boxes across those boundaries.
+    ``offset_ms`` remains in the signature for compatibility with callers that
+    select a track from an evidence timestamp.
+    """
     path = directory / "tracks.json"
     if not path.is_file():
         return []
-    samples = json.loads(path.read_text()).get(track_id, [])
-    for interval in track_intervals(samples):
-        start, end = interval["start_ms"], interval["end_ms"]
-        if start <= offset_ms <= end:
-            return [sample for sample in samples if start <= sample[0] <= end]
-    return []
+    try:
+        samples = json.loads(path.read_text()).get(track_id, [])
+    except (OSError, ValueError, TypeError):
+        return []
+    clean = []
+    for sample in samples:
+        if not (isinstance(sample, list) and len(sample) == 5 and
+                all(isinstance(value, (int, float)) and math.isfinite(value) for value in sample)):
+            continue
+        offset, left, top, right, bottom = sample
+        if (offset < 0 or not (0 <= left < right <= 1) or not (0 <= top < bottom <= 1)):
+            continue
+        clean.append(sample)
+    # Stable deduplication prevents a duplicate PTS from creating a zero-width
+    # interpolation interval in the browser.
+    by_offset = {int(sample[0]): [int(sample[0]), *sample[1:]] for sample in clean}
+    return [by_offset[offset] for offset in sorted(by_offset)]
+
+
+def track_frame_qualities(directory: Path):
+    """Compute image-quality signals once for each detection in a run."""
+    path = directory / "tracks.json"
+    if not path.is_file():
+        return {}
+    try:
+        tracks = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    frames = {}
+    for other_id, samples in tracks.items():
+        for sample in samples:
+            if len(sample) >= 5:
+                frames.setdefault(sample[0], []).append((other_id, sample[1:5]))
+    qualities = {}
+    for offset_ms, detections in frames.items():
+        for track_id, target in detections:
+            left, top, right, bottom = target
+            width, height = right - left, bottom - top
+            area = width * height
+            if area <= 0:
+                continue
+            max_overlap = 0.0
+            for other_id, other in detections:
+                if other_id == track_id:
+                    continue
+                x1, y1 = max(left, other[0]), max(top, other[1])
+                x2, y2 = min(right, other[2]), min(bottom, other[3])
+                intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+                max_overlap = max(max_overlap, intersection / area)
+            # Any bbox intersection may signal mixed-person crop content;
+            # geometry alone cannot establish ownership of the shared region.
+            overlap_ambiguous = max_overlap >= 0.50
+            edge_margin = min(left, top, 1 - right, 1 - bottom)
+            completeness = 0.25 if edge_margin <= 0.015 else 1.0
+            scale = min(1.0, height / 0.50)
+            quality = 0.0 if overlap_ambiguous else scale * completeness * (1 - max_overlap)
+            qualities[(track_id, offset_ms)] = {
+                "overlap_ambiguous": overlap_ambiguous, "quality": quality,
+                "overlap_ratio": max_overlap,
+            }
+    return qualities
 
 
 def track_intervals(samples):

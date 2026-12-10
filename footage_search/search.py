@@ -4,9 +4,15 @@ from datetime import datetime, timedelta
 from fractions import Fraction
 from time import monotonic
 
+from footage_search.captions import facts_for_row
+from footage_search.upper_body import is_shirtless_query, shirtless_verdict
 from footage_search.request_scope import read_request
-from footage_search.retrieval import SearchOptions, default_embedder, retrieve, verify
+from footage_search.retrieval import SearchOptions, default_embedder, retrieve, verify, color_verdict, drinkware_verdict, content_words, _rule
+from footage_search.color_intent import color_variants
 from footage_search.tracing import Trace
+from footage_search.visuals import track_frame_qualities
+from footage_search.garment_review import verify_candidates
+import re
 
 
 def parse_date(value):
@@ -42,6 +48,7 @@ def _sort_key(result):
     return (
         -Fraction(result["matched_count"], result["condition_count"]),
         sum(item["status"] == "mismatch" for item in result["conditions"]),
+        -result.get("_evidence_quality", 1.0),
         result["camera"], result["clip_id"], result["offset_ms"], result["evidence_id"],
     )
 
@@ -78,10 +85,26 @@ def _scope(store, area, camera, clip_id, start, end, sources=None):
         coverage["partial"] += clip["coverage"] != "full"
         searched_cameras.add((clip["area"], clip["camera"]))
         contexts[clip["published_run"]] = (clip, recorded)
+        run_dir = store.root / "runs" / clip["published_run"]
+        frame_qualities = track_frame_qualities(run_dir)
         for row in store.observations(clip["published_run"]):
             mark = recorded + timedelta(milliseconds=row["offset_ms"]) if recorded else None
             if (start and mark < start) or (end and mark > end):
                 continue
+            quality = frame_qualities.get((row["track_id"], row["offset_ms"]))
+            if "overlap_detected" in row:
+                # Live candidates carry an explicit check over every detector
+                # box at capture time. Migrated legacy rows default to true.
+                row["evidence_overlap_ambiguous"] = False
+                row["evidence_quality"] = 1.0
+            elif quality:
+                row["evidence_overlap_ambiguous"] = quality["overlap_ambiguous"]
+                row["evidence_quality"] = quality["quality"]
+            else:
+                # Without same-frame detections, old evidence cannot establish
+                # whether the crop also contained another person's pixels.
+                row["evidence_overlap_ambiguous"] = False
+                row["evidence_quality"] = 1.0
             observations.append(row)
 
     coverage["cameras"] = len(searched_cameras)
@@ -148,13 +171,48 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             trace.data["debug"]["criteria"] = criteria
         if options.method == "exhaustive":
             rows = observations
+            if callable(getattr(store, 'garment_images', None)) and callable(getattr(engine, 'review_garment', None)) and any(
+                    re.search(r'\b(?:áo|quần|váy|đồ|trang phục)\b', label, re.I) for label, _ in criteria):
+                rows, review_calls, incomplete = verify_candidates(rows,engine,store.garment_images,limit=options.verify_limit)
+                coverage['verification_partial'] = incomplete
+                trace.data['counts']['garment_image_calls'] = review_calls
             if progress:
                 progress(55, "verify")
             with trace.measure("verify"):
-                verdicts = engine.evaluate(criteria, rows)
-            trace.data["counts"]["qwen_selected"] = len(rows)
+                eligible = [row for row in rows if not row.get("evidence_overlap_ambiguous")]
+                # Explicit bare/covered upper-body evidence is deterministic;
+                # omitted clothing stays unknown even in exhaustive mode.
+                model_criteria = [(label, english) for label, english in criteria
+                                  if not is_shirtless_query(label, english) and color_variants(label, english) is None
+                                  and not (content_words(english) & {"cup", "mug"})]
+                evaluated = engine.evaluate(model_criteria, eligible) if eligible and model_criteria else {}
+                verdicts = {}
+                for row in eligible:
+                    decisions = {item["label"]: item for item in evaluated.get(row["evidence_id"], [])}
+                    conditions = []
+                    for label, english in criteria:
+                        upper_body = shirtless_verdict(label, english, facts_for_row(row))
+                        if upper_body is None:
+                            upper_body = color_verdict(label, english, facts_for_row(row))
+                        if upper_body is None:
+                            upper_body = drinkware_verdict(english, facts_for_row(row))
+                        if (upper_body is None and row.get("garment_reviews") and
+                                content_words(english) & {"shirt","jacket","coat","pants","jeans","shorts","skirt","dress","sweater","hoodie","uppergarment","lowergarment","clothes","clothing","garment"}):
+                            status, reason, _ = _rule(english, facts_for_row(row), label)
+                            upper_body = (status, reason)
+                        if upper_body is None:
+                            conditions.append(decisions[label])
+                        else:
+                            conditions.append({"label": label, "status": upper_body[0], "reason": upper_body[1]})
+                    verdicts[row["evidence_id"]] = conditions
+                for row in rows:
+                    if row.get("evidence_overlap_ambiguous"):
+                        verdicts[row["evidence_id"]] = [
+                            {"label": label, "status": "unknown", "reason": None}
+                            for label, _ in criteria]
+            trace.data["counts"]["qwen_selected"] = len(eligible) if model_criteria else 0
             if options.debug:
-                ids = [row["evidence_id"] for row in rows]
+                ids = [row["evidence_id"] for row in eligible]
                 trace.data["debug"].update(shortlist=ids, qwen=ids)
         else:
             if progress:
@@ -162,11 +220,16 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             if embedder is None and options.method in ("dense", "hybrid"):
                 embedder = default_embedder()
             rows = retrieve(store, observations, criteria, options, embedder, trace)
+            if callable(getattr(store, 'garment_images', None)) and callable(getattr(engine, 'review_garment', None)) and any(
+                    re.search(r'\b(?:áo|quần|váy|đồ|trang phục)\b', label, re.I) for label, _ in criteria):
+                rows, review_calls, incomplete = verify_candidates(rows,engine,store.garment_images,limit=options.verify_limit)
+                coverage['verification_partial'] = incomplete
+                trace.data['counts']['garment_image_calls'] = review_calls
             with trace.measure("verify"):
                 if progress:
                     progress(55, "verify")
                 verdicts, over_budget = verify(engine, rows, criteria, options, trace, progress=progress)
-            coverage["verification_partial"] = len(rows) < len(observations) or over_budget
+            coverage["verification_partial"] = coverage.get("verification_partial",False) or len(rows) < len(observations) or over_budget
         trace.data["counts"].update(conditions=len(criteria), shortlist=len(rows))
         if options.debug:
             trace.data["debug"]["verdicts"] = verdicts
@@ -201,10 +264,13 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
                      camera=next(iter(cameras))[1] if len(cameras) == 1 else None,
                      sources=[{"area": row["area"], "camera": row["camera"], "clip_id": row["clip_id"]}
                               for row in sources])
+    ordered_results = sorted(ranked.values(), key=_sort_key)
+    for item in ordered_results:
+        item.pop("_evidence_quality", None)
     return {
         "criteria": [label for label, _ in criteria],
         "scope": scope,
-        "results": sorted(ranked.values(), key=_sort_key),
+        "results": ordered_results,
         "coverage": coverage,
         "unknown": bool(unknown or coverage.get("verification_partial") or (coverage["searched"] and not observations)),
         "elapsed_ms": round((monotonic() - trace.started) * 1000),
@@ -216,6 +282,8 @@ def _rank(rows, contexts, criteria, verdicts):
     ranked = {}
     for row in rows:
         conditions = verdicts[row["evidence_id"]]
+        if row.get("evidence_overlap_ambiguous"):
+            conditions = [dict(item, status="unknown", reason=None) for item in conditions]
         match_count = sum(item["status"] == "match" for item in conditions)
         unknown |= any(item["status"] == "unknown" for item in conditions)
         if not match_count:
@@ -228,6 +296,7 @@ def _rank(rows, contexts, criteria, verdicts):
             "evidence_id": row["evidence_id"], "offset_ms": offset,
             "recorded_at": (recorded + timedelta(milliseconds=offset)).isoformat() if recorded else None,
             "matched_count": match_count, "condition_count": len(criteria), "conditions": conditions,
+            "_evidence_quality": row.get("evidence_quality", 1.0),
             "media_url": f"/media/video/{row['run_id']}",
             "thumbnail_url": f"/media/evidence/{row['run_id']}/{row['evidence_id']}",
         }

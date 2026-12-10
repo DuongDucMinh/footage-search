@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 vision = ["lap>=0.5.12,<1", "ultralytics>=8.3,<9"]
-test = ["httpx>=0.28,<1", "pytest>=8,<10"]
+test = ["httpx>=0.28,<1", "numpy>=1.23.5,<3", "opencv-python>=4.6,<5", "pytest>=8,<10"]
 retrieval = ["sentence-transformers>=3,<6"]
 observability = ["opentelemetry-api>=1.27,<2"]
 

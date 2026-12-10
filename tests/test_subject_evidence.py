@@ -78,6 +78,13 @@ def test_search_requires_same_frame_subject_evidence(tmp_path, monkeypatch, meth
             {"evidence_id": "full", "track_id": "3", "offset_ms": 3000,
              "caption": "A little girl is standing. She is wearing a red dress."},
         ])
+        run_dir = tmp_path / "runs" / run["run_id"]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "tracks.json").write_text(json.dumps({
+            "1": [[1000, .04, .1, .16, .9]],
+            "2": [[2000, .22, .1, .34, .9], [2500, .22, .1, .34, .9]],
+            "3": [[3000, .40, .1, .52, .9]],
+        }), encoding="utf-8")
         response = client.post("/api/search", json={
             "query": "bé gái mặc váy đỏ", "camera": "G421", "method": method,
             "representation": "whole",

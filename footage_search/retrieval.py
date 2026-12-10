@@ -13,7 +13,10 @@ import re
 from threading import Lock
 
 from footage_search.captions import facts_for_row
+from footage_search.bag_intent import bag_intent, bag_query_terms, bag_verdict
 from footage_search.subject_evidence import subject_verdict
+from footage_search.upper_body import is_shirtless_query, shirtless_verdict
+from footage_search.color_intent import color_variants
 
 
 METHODS = ("exhaustive", "bm25", "dense", "hybrid")
@@ -28,15 +31,19 @@ _ALIASES = {
     "holding": "hold", "holds": "hold", "carrying": "carry", "carries": "carry",
     "wearing": "wear", "wears": "wear", "grey": "gray", "striped": "stripe",
     "stripes": "stripe", "checkered": "check", "checked": "check",
-    "navy": "blue", "sneakers": "sneaker", "shoes": "shoe", "jackets": "jacket",
+    "navy": "blue", "azure": "blue", "sneakers": "sneaker", "shoes": "shoe", "jackets": "jacket",
+    "cups": "cup", "mugs": "mug",
 }
 _ALIASES_RE = re.compile(r"\b(?:" + "|".join(map(re.escape, _ALIASES)) + r")\b")
+_HAIR_COLOR = re.compile(r"\bblond(?:e)?(?=\s+hair\b)", re.I)
 _STOP = set("a an and the is in has on with of to body clothing upper lower wearing person their".split())
-_COLORS = set("black white blue red green gray yellow orange pink purple brown beige tan".split())
+_COLORS = set("black white blue red green teal cyan turquoise gray yellow orange pink purple brown beige tan".split())
 _QUALIFIERS = _COLORS | set("stripe check dark light long short paper leather plastic".split())
 _RELATION_TERMS = {"hold": "holding", "carry": "carrying", "wear": "wearing"}
 _UPPER_GARMENTS = set("shirt jacket coat blouse sweater hoodie sweatshirt vest cardigan top".split())
 _LOWER_GARMENTS = set("pants jeans shorts skirt leggings".split())
+_CLOTHING_GARMENTS = _UPPER_GARMENTS | _LOWER_GARMENTS | {"dress", "gown", "jumpsuit", "robe", "suit", "uniform", "overalls"}
+_GENERAL_CLOTHING = {"clothing", "clothes", "garment", "garments"}
 _UNSAFE = re.compile(
     r"\b(?:not|no|none|without|absent|hidden|unclear|not visible|occluded|"
     r"possibly|maybe|looks like|on the table|on a table|in the background)\b",
@@ -101,6 +108,7 @@ def default_embedder():
 
 def canonical(text):
     text = " ".join(re.findall(r"\w+", text.casefold()))
+    text = _HAIR_COLOR.sub("yellow", text)
     return _ALIASES_RE.sub(lambda match: _ALIASES[match[0]], text)
 
 
@@ -110,6 +118,9 @@ def content_words(text):
 
 def _document_words(text):
     words = content_words(text)
+    # A mug is a kind of cup; the reverse is not established by a generic cup.
+    if "mug" in words:
+        words.add("cup")
     if words & _UPPER_GARMENTS:
         words.add("uppergarment")
     if words & _LOWER_GARMENTS:
@@ -124,13 +135,13 @@ def _digest(text):
 def _documents(rows, representation):
     for row in rows:
         texts = (
-            [row["caption"]] if representation == "whole" else
+            [row["caption"] + " " + row.get("review_caption", "")] if representation == "whole" else
             [f"{fact['relation']} {fact['description']}" for fact in facts_for_row(row)]
         )
         evidence_id = row["evidence_id"]
         for text in texts:
             if text.strip():
-                yield (evidence_id, _digest(f"{evidence_id}\0{text}"), text)
+                yield (evidence_id, _digest(f"lexical-v5\0{evidence_id}\0{text}"), text)
 
 
 def _keyword_scores(db, docs, criteria, options, branch_limit):
@@ -156,7 +167,15 @@ def _keyword_scores(db, docs, criteria, options, branch_limit):
 
     rankings = {}
     for label, english in criteria:
-        terms = content_words(english) - set(_RELATION_TERMS)
+        bag_terms = bag_query_terms(label, english)
+        terms = ({"shirtless", "bare", "chest", "torso"} if is_shirtless_query(label, english) else
+                 bag_terms if bag_terms is not None else
+                 content_words(english) - set(_RELATION_TERMS))
+        variants = color_variants(label, english)
+        if variants:
+            terms = set().union(*(content_words(en) - set(_RELATION_TERMS) - {"or"} for _, en in variants))
+        if "cup" in terms:
+            terms.add("mug")
         if not terms:
             rankings[label] = []
             continue
@@ -217,7 +236,23 @@ def _cached_vectors(db, embedder, texts, kind):
 def _dense_scores(db, docs, criteria, options, embedder, branch_limit):
     if not docs:
         return dict.fromkeys((label for label, _ in criteria), []), 0, 0
-    queries = [label if options.dense_language == "vi" else english for label, english in criteria]
+    queries = []
+    for label, english in criteria:
+        intent = bag_intent(label, english)
+        variants = color_variants(label, english)
+        if variants:
+            expanded = " or ".join(en for _, en in variants)
+            queries.append(f"{label}: {expanded}" if options.dense_language == "vi" else expanded)
+        elif intent:
+            # Avoid embedding pair as clothing/glasses; rank against the bag family.
+            object_terms = " ".join(sorted(intent["types"]))
+            attributes = " ".join(sorted(intent["colors"]))
+            queries.append(f"{attributes} {object_terms}".strip())
+        else:
+            query = label if options.dense_language == "vi" else english
+            if "cup" in content_words(english):
+                query += " cup mug"
+            queries.append(query)
     passages, new_passages = _cached_vectors(db, embedder, [doc[2] for doc in docs], "passage")
     queries, new_queries = _cached_vectors(db, embedder, queries, "query")
     rankings = {}
@@ -237,7 +272,10 @@ def retrieve(store, rows, criteria, options, embedder, trace):
     with trace.measure("chunk"):
         docs = list(_documents(rows, options.representation))
     trace.data["counts"]["indexed_documents"] = len(docs)
-    branch_limit = options.shortlist_limit * 4
+    bag_query = any(bag_intent(label, english) for label, english in criteria)
+    result_limit = min(len(rows), max(options.shortlist_limit, 200)) if bag_query else options.shortlist_limit
+    branch_limit = max(options.shortlist_limit * 4, result_limit)
+    trace.data["settings"]["query_shortlist_limit"] = result_limit
     trace.data["settings"]["branch_limit"] = branch_limit
     branches = {}
     if options.method in ("bm25", "hybrid"):
@@ -255,7 +293,7 @@ def retrieve(store, rows, criteria, options, embedder, trace):
                 for rank, evidence_id in enumerate(candidates, 1):
                     scores[evidence_id] += 1 / (60 + rank)
         ids = sorted(scores, key=lambda evidence_id: (-scores[evidence_id], evidence_id))
-        shortlist = ids[:options.shortlist_limit]
+        shortlist = ids[:result_limit]
     if options.debug:
         trace.data["debug"].update(branches=branches, shortlist=shortlist, retrieved=ids)
     for branch, rankings in branches.items():
@@ -329,10 +367,74 @@ def headwear_verdict(english, facts):
     return "unknown", None
 
 
-def _rule(english, facts):
+def color_verdict(label, english, facts):
+    variants = color_variants(label, english)
+    if variants is None:
+        return None
+    safe = [fact for fact in facts if not _UNSAFE.search(fact["description"])]
+    decisions = [_rule(en, safe, vi, _colors=False) for vi, en in variants]
+    for status, reason, _ in decisions:
+        if status == "match":
+            return status, reason
+    if all(status == "mismatch" for status, _, _ in decisions):
+        return "mismatch", decisions[0][1]
+    return "unknown", None
+
+
+def drinkware_verdict(english, facts):
+    if not (content_words(english) & {"cup", "mug"}):
+        return None
+    safe = [fact for fact in facts if not _UNSAFE.search(fact["description"])]
+    status, reason, _ = _rule(english, safe)
+    return status, reason
+
+
+def _rule(english, facts, label=None, *, _colors=True):
+    color = color_verdict(label or "", english, facts) if _colors else None
+    if color is not None:
+        return *color, False
+    upper_body = shirtless_verdict(label or "", english, facts)
+    if upper_body is not None:
+        return *upper_body, False
+    if label is not None:
+        bag = bag_verdict(label, english, facts)
+        if bag is not None:
+            return bag[0], bag[1], False
     headwear = headwear_verdict(english, facts)
     if headwear is not None:
         return headwear[0], headwear[1], False
+    skin_tone = set(canonical(english).split()) & {"light", "dark"}
+    requested = set(content_words(english))
+    if "skin" in requested and len(skin_tone) == 1:
+        matches, contradictions = [], []
+        opposite = "dark" if "light" in skin_tone else "light"
+        for fact in facts:
+            words = set(content_words(fact["description"]))
+            if fact["relation"] != "appearance" or "skin" not in words:
+                continue
+            if skin_tone <= words:
+                matches.append(fact["excerpt"])
+            elif opposite in words:
+                contradictions.append(fact["excerpt"])
+        if matches:
+            return "match", matches[0], False
+        if contradictions:
+            return "mismatch", contradictions[0], False
+        return "unknown", None, False
+    # A generic color-and-clothing request means at least one visible garment,
+    # not that the person's entire outfit is that color. Never infer a negative
+    # from other garments: the relevant item may be outside the crop.
+    raw_words = set(canonical(english).split())
+    generic = raw_words & _GENERAL_CLOTHING
+    generic_colors = raw_words & _COLORS
+    extra = raw_words - _GENERAL_CLOTHING - _COLORS - _RELATION_TERMS.keys() - _STOP
+    if generic and len(generic_colors) == 1 and not extra and not (raw_words & {"hold", "carry"}):
+        for fact in facts:
+            words = _primary_words(fact["description"])
+            if (fact["relation"] == "wearing" and words & _CLOTHING_GARMENTS
+                    and words & _COLORS == generic_colors):
+                return "match", fact["excerpt"], False
+        return "unknown", None, False
     required = content_words(english)
     relation = next((_RELATION_TERMS[token] for token in _RELATION_TERMS if token in required), None)
     required.difference_update(_RELATION_TERMS)
@@ -370,9 +472,12 @@ def verify(engine, rows, criteria, options, trace, *, progress=None):
         evidence_id = row["evidence_id"]
         condition_verdicts = []
         for label, english in criteria:
+            if row.get("evidence_overlap_ambiguous"):
+                condition_verdicts.append({"label": label, "status": "unknown", "reason": None})
+                continue
             subject = subject_verdict(label, english, row["caption"])
             if subject is None:
-                status, reason, usable = _rule(english, facts)
+                status, reason, usable = _rule(english, facts, label)
             else:
                 status, reason = subject
                 usable = False

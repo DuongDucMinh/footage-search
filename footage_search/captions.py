@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 
+from footage_search.upper_body import shirtless_facts
+
 
 TEXT_STYLES = ("free", "free_visible", "free_grounded", "free_target")
 STYLES = (*TEXT_STYLES, "lines", "json")
@@ -16,6 +18,15 @@ _PERSON = re.compile(
 )
 _RELATION = re.compile(
     r"\b(wear(?:ing|s)?|dress(?:ed)? in|hold(?:ing|s)?|carr(?:ying|ies)|has on)\s+(.+)",
+    re.I,
+)
+_APPEARANCE_SUBJECT = r"(?:the |a )?(?:person|individual|man|woman|boy|girl)"
+_HAS_APPEARANCE = re.compile(
+    rf"^{_APPEARANCE_SUBJECT}\s+has\s+(.+?\s+(?:hair|skin|skin tone|beard|mustache))$", re.I
+)
+_IS_BLOND = re.compile(rf"^{_APPEARANCE_SUBJECT}\s+is\s+blond(e)?$", re.I)
+_PERSON_HAIR_COLOR = re.compile(
+    rf"^{_APPEARANCE_SUBJECT}(?:['’]s)?\s+hair\s+is\s+(blond(e)?|black|brown|gray|grey|red|white)$",
     re.I,
 )
 _TARGET_PREFIX = re.compile(
@@ -53,10 +64,24 @@ def _fact(relation, description, excerpt):
 
 
 def _legacy_facts(raw):
-    facts = []
+    facts = shirtless_facts(raw)
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", raw):
         sentence = sentence.strip()
         if not sentence:
+            continue
+        statement = sentence.rstrip(".!?")
+        has_appearance = _HAS_APPEARANCE.match(statement)
+        is_blond = _IS_BLOND.match(statement)
+        person_hair = _PERSON_HAIR_COLOR.match(statement)
+        appearance = (
+            has_appearance.group(1) if has_appearance else
+            ("blond hair" if is_blond else None) or
+            (f"{person_hair.group(1)} hair" if person_hair else None)
+        )
+        if appearance and not _NEGATIVE.search(appearance):
+            fact = _fact("appearance", appearance, sentence)
+            if fact:
+                facts.append(fact)
             continue
         if _PERSON.match(sentence) or _RELATION.match(sentence):
             clauses = re.split(
@@ -130,7 +155,13 @@ def parse_caption(raw, style):
 
 def facts_for_row(row):
     facts = row.get("facts")
-    return facts if facts is not None else parse_caption(row["caption"], "free")
+    if facts is None:
+        return parse_caption(row["caption"], "free")
+    # Recover only explicit upper-body evidence from old captions. Do not infer
+    # missing clothing from an otherwise nonempty accessories-only fact list.
+    extra = shirtless_facts(row["caption"])
+    existing = {(fact["relation"], fact["description"]) for fact in facts}
+    return [*facts, *(fact for fact in extra if (fact["relation"], fact["description"]) not in existing)]
 
 
 def decode_caption(raw, style):

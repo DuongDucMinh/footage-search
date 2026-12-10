@@ -61,6 +61,15 @@ def seed(store, create_media=False):
              "caption": json.dumps(dict(zip(FULL.split(", "), status)))}
             for track, evidence, offset, status in fixture
         ]
+        track_boxes = {}
+        for index, row in enumerate(observations):
+            left = 0.04 + index * 0.18
+            track_boxes.setdefault(str(row["track_id"]), []).append(
+                [row["offset_ms"], left, 0.1, left + 0.12, 0.9]
+            )
+        run_dir = store.root / "runs" / run
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "tracks.json").write_text(json.dumps(track_boxes), encoding="utf-8")
         store.publish(run, clip_id, 4000, "partial" if clip_id == "no-clock" else "full",
                       "{}", "{}", observations)
     store.add("queued", "school", "G888", "queued.mp4", None, "original")

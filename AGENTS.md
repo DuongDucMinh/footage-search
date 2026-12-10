@@ -13,6 +13,7 @@ Dự án thử nghiệm tra soát video theo mô tả ngoại hình và bằng c
 
 ## Quy tắc dự án
 
+- Trên máy phát triển của chủ dự án, ưu tiên Qwen qua VPS Google Cloud và SSH tunnel theo [hướng dẫn vận hành](docs/setup.md#qwen-trên-vps-của-chủ-dự-án); kiểm tra tunnel đang dùng trước khi hỏi lại cấu hình hoặc khởi động dịch vụ. Không dừng phiên hay VM đang được sử dụng.
 - Đọc mã và test liên quan nếu đã có. Giữ diff đúng phạm vi và bảo toàn thay đổi đang làm của người khác.
 - Kết quả khớp nhiều thuộc tính phải có bằng chứng các thuộc tính cùng xuất hiện. Không suy ra đồng thời từ hai quan sát rời nhau trên một track.
 - Phân biệt `unknown` do thiếu bằng chứng với `false` khi có bằng chứng phủ định. Track ID chỉ định một track trong phạm vi nguồn/lần xử lý của nó.

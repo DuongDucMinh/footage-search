@@ -12,7 +12,7 @@ from footage_search import worker
 from footage_search.app import create_app
 from footage_search.captions import parse_caption
 from footage_search.models import Ollama, grounded
-from footage_search.retrieval import _rule
+from footage_search.retrieval import _rule, canonical
 from footage_search.storage import Store
 from footage_search.tracing import Trace
 from footage_search.worker import process
@@ -37,6 +37,161 @@ def test_white_hat_requires_color_on_its_own_wearing_fact(caption, quote, status
     row = {"caption": caption, "evidence_id": "frame"}
     assert model.evaluate([("mũ trắng", "white hat")], [row])["frame"][0]["status"] == status
     assert _rule("white hat", parse_caption(caption, "free"))[0] == status
+
+
+def test_hair_color_caption_is_indexed_and_blond_matches_yellow_only_for_hair():
+    facts = parse_caption("The person has blond hair.", "free")
+    assert facts == [{"relation": "appearance", "description": "blond hair",
+                      "excerpt": "The person has blond hair."}]
+    assert _rule("yellow hair", facts)[0] == "match"
+    assert canonical("blond hair") == canonical("yellow hair")
+    assert canonical("blond jacket") != canonical("yellow jacket")
+
+
+@pytest.mark.parametrize(("caption", "expected"), [
+    ("The person is blonde.", "blond hair"),
+    ("The person’s hair is blonde.", "blonde hair"),
+    ("The person hair is blond.", "blond hair"),
+    ("The person has blonde hair and light skin.", "blonde hair and light skin"),
+])
+def test_common_target_hair_caption_forms_are_parsed(caption, expected):
+    facts = parse_caption(caption, "free")
+    assert len(facts) == 1
+    assert facts[0]["relation"] == "appearance"
+    assert facts[0]["description"] == expected
+
+
+@pytest.mark.parametrize(("caption", "query", "expected"), [
+    ("The person has blonde hair.", "yellow hair", "match"),
+    ("The person has brown hair.", "yellow hair", "mismatch"),
+    ("The person has a light skin tone.", "light skin", "match"),
+    ("The person has a dark skin tone.", "light skin", "mismatch"),
+    ("The person is wearing a yellow jacket.", "yellow hair", "unknown"),
+    ("The person wears a black jacket.", "yellow hair", "unknown"),
+])
+def test_appearance_queries_keep_attribute_and_object_together(caption, query, expected):
+    assert _rule(query, parse_caption(caption, "free"))[0] == expected
+
+
+def test_caption_does_not_import_hair_from_nearby_person():
+    caption = "The person is standing near a woman with blond hair."
+    facts = parse_caption(caption, "free")
+    assert facts == []
+    assert _rule("yellow hair", facts)[0] == "unknown"
+
+
+def test_search_does_not_use_overlapping_person_crop_as_match_and_selects_clearer_evidence(tmp_path, monkeypatch):
+    class BlackPantsEngine:
+        model = text_model = "fixture-vlm"
+
+        def __init__(self):
+            self.evaluated = []
+
+        def parse(self, query):
+            assert query == "người mặc quần đen"
+            return [("quần đen", "black pants")]
+
+        def evaluate(self, criteria, rows):
+            self.evaluated.extend(row["evidence_id"] for row in rows)
+            return {row["evidence_id"]: [{"label": criteria[0][0],
+                     "status": "match", "reason": "black pants"}] for row in rows}
+
+    engine = BlackPantsEngine()
+    with TestClient(create_app(tmp_path, engine, worker=False)) as client:
+        store = client.app.state.store
+        store.add("mall", "Mall", "Mall1", "mall.mp4", None, "synthetic")
+        job = store.claim()
+        rows = [
+            {"evidence_id": "overlap", "track_id": "6", "offset_ms": 16333,
+             "caption": "wearing | black pants",
+             "facts": parse_caption("wearing | black pants", "lines")},
+            {"evidence_id": "clear", "track_id": "6", "offset_ms": 34333,
+             "caption": "wearing | black pants",
+             "facts": parse_caption("wearing | black pants", "lines")},
+        ]
+        store.publish(job["run_id"], "mall", 50000, "full", "{}", "{}", rows)
+        run_dir = tmp_path / "runs" / job["run_id"]
+        run_dir.mkdir(parents=True)
+        (run_dir / "tracks.json").write_text(json.dumps({
+            "6": [[16333, .73, .64, .94, .99], [34333, .60, .18, .70, .69]],
+            "5": [[16333, .67, .29, .85, .96]],
+        }))
+        (run_dir / "video.mp4").write_bytes(b"fixture video")
+        response = client.post("/api/search", json={"area": "Mall", "camera": "Mall1",
+            "query": "người mặc quần đen", "method": "exhaustive"})
+        selected = response.json()["results"][0]
+        details = client.get(f"/api/evidence/{job['run_id']}/clear")
+        scene_offsets = []
+
+        def scene_snapshot(source, output, offset_ms):
+            scene_offsets.append(offset_ms)
+            output.write_bytes(b"fixture evidence image")
+            return True
+
+        monkeypatch.setattr("footage_search.app.snapshot", scene_snapshot)
+        scene = client.get(f"/media/scene/{job['run_id']}/clear")
+        video = client.get(selected["media_url"])
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert [(item["evidence_id"], item["offset_ms"]) for item in result["results"]] == [
+        ("clear", 34333)]
+    assert result["results"][0]["conditions"][0]["status"] == "match"
+    assert result["unknown"] is True
+    assert engine.evaluated == ["clear"]
+    assert selected["thumbnail_url"] == f"/media/evidence/{job['run_id']}/clear"
+    assert selected["media_url"] == f"/media/video/{job['run_id']}"
+    assert details.status_code == 200
+    assert [frame["evidence_id"] for frame in details.json()["frames"]] == ["clear"]
+    assert details.json()["frames"][0]["offset_ms"] == 34333
+    assert scene.status_code == 200 and scene.content == b"fixture evidence image"
+    assert scene_offsets == [34333]
+    assert video.status_code == 200 and video.content == b"fixture video"
+
+
+def test_search_without_tracking_metadata_preserves_legacy_evidence_and_coverage(tmp_path):
+    class BlackPantsEngine:
+        model = text_model = "fixture-vlm"
+
+        def parse(self, query):
+            return [("quần đen", "black pants")]
+
+        def evaluate(self, criteria, rows):
+            return {row["evidence_id"]: [{"label": criteria[0][0],
+                    "status": "match", "reason": "black pants"}] for row in rows}
+
+    with TestClient(create_app(tmp_path, BlackPantsEngine(), worker=False)) as client:
+        store = client.app.state.store
+        store.add("legacy", "Mall", "Mall1", "legacy.mp4", None, "synthetic")
+        job = store.claim()
+        store.publish(job["run_id"], "legacy", 50000, "full", "{}", "{}", [
+            {"evidence_id": "legacy-a", "track_id": "7", "offset_ms": 12000,
+             "caption": "wearing | black pants",
+             "facts": parse_caption("wearing | black pants", "lines")},
+        ])
+        run_dir = tmp_path / "runs" / job["run_id"]
+        run_dir.mkdir(parents=True)
+        (run_dir / "video.mp4").write_bytes(b"legacy fixture video")
+        (run_dir / "legacy-a.preview.jpg").write_bytes(b"legacy fixture preview")
+        # Intentionally omit tracks.json to cover older runs without box metadata.
+        response = client.post("/api/search", json={"area": "Mall", "camera": "Mall1",
+            "query": "người mặc quần đen", "method": "exhaustive"})
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert len(payload["results"]) == 1
+    assert payload["results"][0]["conditions"][0]["status"] == "match"
+    assert payload["unknown"] is True  # Upload search is complete; federated live source is unavailable.
+    assert payload["coverage"]["searched"] == 1
+    assert payload["source_coverage"]["upload"]["state"] == "complete"
+
+
+@pytest.mark.parametrize("description", ["short blond hair", "a light skin tone", "a beard"])
+def test_visible_appearance_descriptions_are_parsed(description):
+    facts = parse_caption(f"The person has {description}.", "free")
+    assert len(facts) == 1
+    assert facts[0]["relation"] == "appearance"
+    assert facts[0]["description"] == description
 
 
 def test_worker_recovery_requires_ownership_and_releases_lock(tmp_path):
@@ -164,6 +319,13 @@ def publish_test_rows(store, clip_id, rows):
         for index, (evidence_id, caption, line) in enumerate(rows)
     ]
     store.publish(job["run_id"], clip_id, 5000, "full", "{}", "{}", observations)
+    run_dir = store.root / "runs" / job["run_id"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    tracks = {}
+    for index, row in enumerate(observations):
+        left = 0.04 + index * 0.18
+        tracks[str(row["track_id"])] = [[row["offset_ms"], left, 0.1, left + 0.12, 0.9]]
+    (run_dir / "tracks.json").write_text(json.dumps(tracks), encoding="utf-8")
 
 
 def test_context_verifier_uses_same_evidence_and_respects_budget_ret_04(tmp_path):
@@ -220,6 +382,35 @@ def test_other_object_color_cannot_create_false_match_ret_03(tmp_path):
         })
     assert response.status_code == 200, response.text
     assert response.json()["results"] == []
+
+
+def test_appearance_caption_searches_at_its_own_evidence_api_ret_01(tmp_path):
+    class AppearanceEngine(FixtureEngine):
+        def parse(self, query):
+            if query == "tìm người tóc vàng":
+                return [("tóc vàng", "yellow hair")]
+            if query == "tìm người da sáng":
+                return [("da sáng", "light skin")]
+            raise AssertionError(query)
+
+    with TestClient(create_app(tmp_path, AppearanceEngine(), worker=False)) as client:
+        publish_test_rows(client.app.state.store, "appearance", [
+            ("blonde", "The person is blonde.", "appearance | blond hair"),
+            ("brown", "The person's hair is brown.", "appearance | brown hair"),
+            ("light-skin", "The person has light skin tone.", "appearance | light skin tone"),
+            ("yellow-jacket", "The person wears a yellow jacket.", "wearing | yellow jacket"),
+        ])
+        hair = client.post("/api/search", json={"area": "isolated", "query": "tìm người tóc vàng",
+                                                "method": "bm25", "representation": "chunk",
+                                                "verify_limit": 0})
+        skin = client.post("/api/search", json={"area": "isolated", "query": "tìm người da sáng",
+                                                "method": "bm25", "representation": "chunk",
+                                                "verify_limit": 0})
+    assert hair.status_code == skin.status_code == 200
+    assert [(row["evidence_id"], row["conditions"][0]["status"])
+            for row in hair.json()["results"]] == [("blonde", "match")]
+    assert [(row["evidence_id"], row["conditions"][0]["status"])
+            for row in skin.json()["results"]] == [("light-skin", "match")]
 
 
 def test_non_debug_search_persists_allowlisted_trace_obs_01(pilot, tmp_path):
@@ -370,6 +561,42 @@ def test_visible_outer_garment_keeps_its_color_when_inner_garment_differs():
     for condition in ("purple upper-body clothing", "white shirt"):
         assert _rule(condition, facts)[0] == "match"
     assert _rule("wearing a small object", facts)[0] == "unknown"
+
+
+@pytest.mark.parametrize(("caption", "status"), [
+    ("The person is wearing a white shirt and black pants.", "match"),
+    ("The person is wearing white trousers.", "match"),
+    ("The person is wearing a red shirt and carrying a white bag.", "unknown"),
+    ("The person is wearing a black cap with a white logo.", "unknown"),
+    ("The person is wearing a red shirt with white stripes.", "unknown"),
+    ("The person is wearing a blue shirt; their pants are hidden.", "unknown"),
+])
+def test_generic_white_clothing_requires_white_garment_ret_03(caption, status):
+    verdict, _, _ = _rule("wearing white clothing", parse_caption(caption, "free"))
+    assert verdict == status
+
+
+def test_generic_clothing_does_not_replace_holding_or_all_white_ret_03():
+    facts = parse_caption("The person is wearing a white shirt and black pants.", "free")
+    assert _rule("holding white clothing", facts)[0] == "unknown"
+    assert _rule("wearing all white clothing", facts)[0] == "unknown"
+
+
+@pytest.mark.parametrize("method", ["bm25", "hybrid"])
+def test_generic_white_clothing_search_returns_own_frame_ret_01_03(tmp_path, method):
+    class WhiteClothingEngine(FixtureEngine):
+        def parse(self, query):
+            return [("mặc đồ trắng", "wearing white clothing")]
+
+    with TestClient(create_app(tmp_path, WhiteClothingEngine(), worker=False,
+                               embedder=FixtureEmbedder())) as client:
+        seed(client.app.state.store, style="lines")
+        response = client.post("/api/search", json={"query": "tìm người mặc đồ trắng",
+                                                      "area": "school", "method": method})
+        assert response.status_code == 200
+        results = response.json()["results"]
+        assert [(item["evidence_id"], item["offset_ms"]) for item in results] == [("background-phone", 5500)]
+        assert results[0]["conditions"][0]["status"] == "match"
 
 
 @pytest.mark.parametrize(("evidence", "reported", "expected"), [

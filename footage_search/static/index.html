@@ -20,19 +20,21 @@
     <section id="search-page">
       <div class="heading"><h1>Trợ lý tra cứu video</h1></div>
       <form id="search-form" class="surface" novalidate>
+        <fieldset class="source-mode">
+          <legend>Nguồn tìm kiếm</legend>
+          <label><input type="checkbox" id="source-upload" checked> Video đã nạp</label>
+          <label><input type="checkbox" id="source-live" checked> Video thu trực tiếp</label>
+        </fieldset>
+        <p id="source-validation" class="field-error" role="status" hidden>Chọn ít nhất một nguồn video để tra cứu.</p>
+        <p id="search-live-status" class="notice" role="status" hidden></p>
         <div class="search-composer">
           <div class="search-prompt">
             <label for="query">Bạn muốn tìm đoạn nào?</label>
             <textarea id="query" placeholder="Ví dụ: Tìm người áo đỏ ở camera G421 hôm qua, từ 9h đến 10h" maxlength="600" required rows="3"></textarea>
           </div>
-          <div class="search-actions">
-            <button class="primary" type="submit" id="search-button" disabled>
-              <span class="search-spinner" aria-hidden="true" hidden></span>
-              <span id="search-button-label">Gửi yêu cầu</span>
-            </button>
-          </div>
         </div>
-        <details class="search-filters">
+        <div class="search-toolbar">
+        <details class="search-filters" id="search-filters">
           <summary>Bộ lọc thủ công</summary>
           <div class="filter-body">
             <fieldset class="source-filter">
@@ -40,7 +42,7 @@
               <div class="source-filters">
                 <label>Khu vực<select id="area"></select></label>
                 <label>Camera<select id="camera"></select></label>
-                <label>Clip<select id="clip"></select></label>
+              <label>Video hoặc phiên<select id="clip"></select></label>
               </div>
             </fieldset>
             <fieldset class="recording-filter">
@@ -72,6 +74,11 @@
             </fieldset>
           </div>
         </details>
+          <button class="primary" type="submit" id="search-button" disabled>
+            <span class="search-spinner" aria-hidden="true" hidden></span>
+            <span id="search-button-label">Gửi yêu cầu</span>
+          </button>
+        </div>
       </form>
       <section id="results" aria-labelledby="results-title">
         <div class="section-title">
@@ -87,7 +94,26 @@
       </section>
     </section>
     <section id="library-page" hidden>
-      <div class="heading spaced"><h1>Kho video</h1><button type="button" class="primary" id="show-upload">Nạp clip</button></div>
+      <div class="heading spaced"><h1>Kho video</h1><div class="library-actions"><button type="button" class="secondary" id="show-upload" aria-controls="upload-form" aria-expanded="false">Nạp video có sẵn</button><button type="button" class="secondary" id="show-live" aria-controls="live-panel" aria-expanded="false">Thu trực tiếp</button></div></div>
+      <section id="live-panel" class="live-panel" aria-labelledby="live-title" hidden>
+        <div class="live-header"><div><h2 id="live-title">Thu trực tiếp</h2><p id="live-status" role="status">Chưa kết nối camera.</p></div>
+          <span id="live-coverage" class="live-coverage">Chưa có phiên</span></div>
+        <video id="camera-preview" class="camera-preview" muted playsinline hidden aria-label="Xem trước camera trực tiếp"></video>
+        <div class="live-controls">
+          <label>Khu vực<input id="live-area" maxlength="100" placeholder="Ví dụ: Tầng 1"></label>
+          <label>Mã camera<input id="live-camera" maxlength="100" placeholder="Ví dụ: CAM-01"></label>
+        </div>
+        <p id="live-error" class="live-error" role="alert" hidden></p>
+        <button id="retry-live-uploads" class="secondary" type="button" hidden>Thử tải lại video đang chờ</button>
+        <div class="live-session-tools">
+          <label class="live-session-label">Phiên camera<select id="live-session-select" disabled><option value="">Chưa có phiên</option></select></label>
+        </div>
+        <div class="live-actions">
+          <button id="camera-start" class="primary" type="button">Kết nối camera</button>
+          <button id="camera-stop" class="secondary" type="button" disabled>Dừng thu</button>
+        </div>
+        <p class="muted">Thu vẫn tiếp tục khi bạn mở Tra cứu. Quay lại Kho video để dừng hoặc xem lại phiên.</p>
+      </section>
       <form id="upload-form" class="surface upload" hidden>
         <h2>Nạp clip</h2>
         <div class="fields">
@@ -103,6 +129,7 @@
       </form>
       <datalist id="areas"></datalist><datalist id="cameras"></datalist>
       <p id="library-status" class="notice" role="status" hidden></p>
+      <div class="library-filter"><label for="library-source-filter">Lọc theo nguồn video</label><select id="library-source-filter"><option value="all">Tất cả video</option><option value="upload">Video đã nạp</option><option value="live">Video thu trực tiếp</option></select></div>
       <div id="library-list" class="library"></div>
     </section>
   </main>
@@ -149,6 +176,10 @@
       <p id="dialog-score"></p>
       <dl id="condition-details"></dl>
     </section>
+  </dialog>
+  <dialog id="timeline-dialog" aria-labelledby="timeline-title">
+    <div class="dialog-header"><div><h2 id="timeline-title">Video của phiên camera</h2><p id="timeline-status" class="muted" role="status"></p></div><button id="close-timeline" class="secondary" type="button">Đóng</button></div>
+    <video id="timeline-video" controls playsinline preload="metadata" class="timeline-video"></video>
   </dialog>
 </body>
 </html>
