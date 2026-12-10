@@ -1,0 +1,23 @@
+# Kiểm tra truy vấn “mặc đồ trắng”
+
+Ngày 07-12-2026. Trace truy vấn app thực tế cho thấy 9 clip, 430 quan sát, BM25 đưa 50 mốc vào shortlist nhưng không tạo thẻ: cả 50 kết luận là `unknown` và không có quan sát đủ điều kiện gửi tiếp Qwen. Bản sao SQLite có SHA-256 `630bbd72b477116e27f4c71f36b7df83d56f00d0c29af8795703f814004bf436`; kho app gốc không bị sửa trong phép thử.
+
+Qwen chuẩn hóa câu thành `wearing white clothing`. Trước sửa, bước chuẩn hóa của verifier loại `clothing`, khiến quy tắc còn màu `white` mà không có loại vật để đối chiếu. Cùng bản sao, BM25, hybrid Anh và hybrid Việt đều trả 0 thẻ; vì vậy chỉ đổi retrieval không sửa được lỗi xác minh.
+
+Quy tắc sau sửa hiểu điều kiện chung này là **ít nhất một món trang phục đang mặc có màu trắng được caption xác nhận tại cùng mốc**; không khẳng định toàn bộ trang phục đều trắng. Không dùng túi, mũ, logo hoặc đồ vật nền làm bằng chứng, và không kết luận sai chỉ vì một món nhìn thấy có màu khác. Các chi tiết bị che hoặc không đủ rõ vẫn là `unknown`. Quy ước này dành cho mô tả màu–trang phục chung, không tự áp dụng khi có điều kiện `all` hoặc quan hệ cầm/mang.
+
+Trên cùng bản sao và câu truy vấn, BM25 trả 23 thẻ, hybrid Anh 21 và hybrid Việt 18; số thẻ dựa trên caption, không phải số người đúng được duyệt đầy đủ. Năm crop đầu của BM25 được xem thủ công ở mức kiểm tra nhanh, không đủ đánh giá precision hay chọn mặc định toàn cục. Test hồi quy RET-01/03 bao gồm trang phục trắng, trang phục khác màu, túi trắng, mũ và logo trắng, phần bị che, điều kiện toàn bộ màu trắng và quan hệ cầm. App gốc không bị dừng; phiên thử cổng 8767 dùng snapshot và worker tắt.
+
+Thay đổi này không chứng minh mọi caption là đúng hoặc toàn bộ 430 quan sát đã được xác minh; shortlist vẫn giới hạn 50 mốc. Những đối chiếu trên chỉ dành cho câu và snapshot này. Kết quả và trace riêng nằm trong `data/benchmarks/white-query-diagnosis-20261207/`, ngoài Git.
+
+## Theo dõi báo cáo của người dùng về M004
+
+Người dùng chỉ ra hai thẻ tại 7 giây và 9,333 giây có khung vào người ở phía sau, trong khi người sơ mi trắng phía trước không xuất hiện. Đối chiếu đúng ảnh crop, caption, track và trace trên bản sao:
+
+- **Mốc 7 giây:** track 77 đóng khung người mặc áo xanh sẫm ở bên trái; caption ghi áo xanh và quần trắng. Quy ước truy vấn chung ở trên chấp nhận một món trang phục trắng, không bắt buộc là áo trắng. Ảnh quần nhỏ và sát mép hình nên không đủ chắc để tự kết luận màu; không suy ra thẻ đúng chỉ từ caption. Track này chỉ tồn tại một mẫu tracking trong run; không coi nó là người độc lập so với các track khác.
+- **Mốc 9,333 giây:** track 95 đóng khung người mặc áo tối phía sau, nhưng crop chứa cả một phần người áo trắng ở tiền cảnh. Caption ghi áo khoác tối và áo trắng, rồi quy tắc hậu kiểm chấp nhận `white shirt` từ caption. Crop lẫn người giải thích hợp lý khả năng Qwen gán nhầm thuộc tính; ảnh không đủ để chứng minh người phía sau mặc áo trắng. Không thể xác định chắc model đã chú ý vào phần ảnh nào, và quy tắc kiểm tra văn bản không xác minh được thuộc tính thuộc đúng người trong crop.
+- **Người sơ mi trắng ở tiền cảnh:** track 66 được phát hiện tại giây 6 và tiếp tục tracking đến 11,833 giây. Crop tại giây 6 thể hiện người áo trắng; caption ghi `white long-sleeved shirt`. Đây là quan sát caption duy nhất của track vì track kết thúc trước mẫu tiếp theo theo khoảng 6 giây. BM25 đã tìm được mốc nhưng xếp thứ 63, ngoài shortlist 50; do đó mốc không tới bước xác minh. Hybrid Anh và Việt trên cùng snapshot xếp mốc lần lượt thứ 71 và 81, cũng ngoài shortlist 50.
+- Điều kiện tiếng Anh `wearing white clothing` rút về từ khóa truy xuất `white`, nên các fact chứa `white` ở trang phục và vật khác đều có thể cạnh tranh. BM25 xếp các chunk theo điểm, có điều chỉnh độ dài: trong lượt này chunk `white pants` của thẻ 7 giây xếp cao hơn chunk `white long-sleeved shirt` của người tiền cảnh. Đây là giải thích cho lượt đã ghi, không phải quy luật mọi query.
+- Chạy lại BM25 trên snapshot với shortlist 100 đưa mốc 6 giây của track 66 vào kết quả; hai thẻ 7 và 9,333 giây vẫn xuất hiện. Lượt này có 36 thẻ so với 23 ở shortlist 50. Điều đó xác nhận nguyên nhân lọt khỏi shortlist cho mốc 6 giây, nhưng tăng giới hạn không giải quyết lỗi crop lẫn người và không chứng minh precision tốt hơn. Không đổi cấu hình app chỉ từ một ca.
+
+Lỗi lặp lại được ghi nhận: caption có từ màu và vật không đủ chứng minh thuộc tính thuộc đúng người khi bbox chứa nhiều người. Nếu tiếp tục sửa, cần fixture crop chồng lấn, đối chiếu ảnh tại đúng mốc và kiểm thử không chuyển nhãn giữa hai người; đánh giá riêng shortlist/recall và precision trước khi thay đổi mặc định.
