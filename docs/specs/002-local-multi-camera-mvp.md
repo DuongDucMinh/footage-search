@@ -19,6 +19,7 @@ Người tra soát chưa biết camera nào có đoạn cần tìm. Họ có th�
 - Tại mỗi mốc, mỗi điều kiện có một trạng thái: khớp, trái với mô tả hoặc chưa xác minh. Quan sát rõ một đặc điểm khác có thể hỗ trợ trạng thái trái mô tả. Mô tả VLM bỏ qua một chi tiết chỉ hỗ trợ trạng thái chưa xác minh cho chi tiết đó.
 - Điểm bằng số điều kiện khớp chia tổng số điều kiện, với trọng số bằng nhau. So thứ tự bằng tỷ lệ gốc và làm tròn chỉ khi hiển thị. Mọi đặc điểm tính điểm phải được hỗ trợ ở cùng mốc trên cùng track. Ví dụ, áo xuất hiện trước và túi xuất hiện sau chỉ có thể tạo thẻ khớp một phần nếu có bằng chứng tương ứng tại mốc được chọn.
 - Mặc định đề xuất một thẻ cho mỗi track trong phạm vi clip/lần xử lý, chọn mốc có điểm cao nhất trong phạm vi lọc. Khi bằng điểm, ưu tiên ít điều kiện trái với mô tả hơn, rồi dùng thứ tự ổn định theo nguồn và mốc. Giữ kết quả khớp một phần dù có điều kiện trái mô tả. Hiển thị rỗng và nêu phạm vi đã xét nếu không có thẻ đủ điều kiện.
+- Caption được tạo từ crop bbox. Khi tìm kiếm, nếu bbox khác phủ ít nhất 50% bbox mục tiêu tại cùng mốc, giữ trạng thái chưa xác minh; thiếu tracking không chứng minh crop sạch. Ưu tiên ảnh dễ kiểm tra hơn khi các mốc cùng điểm. Quy tắc hình học không bảo đảm đúng người.
 
 ## Tiêu chí nghiệm thu
 
@@ -35,6 +36,7 @@ Người tra soát chưa biết camera nào có đoạn cần tìm. Họ có th�
 | MVP-09 | Tìm mọi khu vực rồi nhập tên camera và “hôm qua, từ 9h đến 10h” trong một câu. Thử xung đột với bộ lọc và giờ thiếu ngày. | Kết quả và phạm vi áp dụng hiển thị đúng. Tên hiển thị camera, mã camera, tên khu vực và tên tệp clip được đối chiếu với kho. Các nguồn trong cùng danh sách phân tách bằng dấu phẩy, “và” hoặc “hoặc” được tìm chung. Các cụm lọc riêng và bộ lọc thủ công thu hẹp phạm vi theo giao tập clip. Tên nguồn được bỏ khỏi phần điều kiện ngoại hình. Địa điểm chưa xác định, xung đột phạm vi hoặc thời gian không xác định có thông báo cụ thể và dừng tra cứu. |
 | MVP-10 | Mở bằng chứng khi có track khác liền kề và khi tracker dùng lại ID sau khoảng trống. | Ảnh lớn nằm trước video. Nút có mốc mở đúng vị trí. Player và dải ảnh chỉ lấy đoạn liên tục chứa mốc bằng chứng. Điều kiện và điểm giữ nguyên theo quan sát ban đầu. |
 | MVP-11 | Mở bộ lọc trên desktop và điện thoại, chọn camera, ngày và giờ, rồi gửi câu tìm. Thử khoảng giờ đảo hoặc bỏ phần ngày. | Người dùng thấy tên camera cùng mã, chọn được ngày giờ và biết múi giờ đang áp dụng. Ô nhập và nút có khoảng cách rõ khi focus. Khoảng lọc không hợp lệ được báo trước khi gửi. App dùng phương pháp từ cấu hình máy chủ và hiển thị phần trăm tra cứu theo mốc xử lý. |
+| MVP-12 | Crop chứa người khác, có và không có tracking | Mốc overlap lớn không tính match; mốc overlap nhỏ vẫn được xét, thiếu metadata không tự loại. Kiểm tra đúng ảnh và thời điểm; không khẳng định VLM luôn phân biệt đúng người. |
 
 [Spec 001](001-search-by-appearance.md) giữ các ca đối chứng cho khớp đầy đủ, thiếu bằng chứng và phạm vi nguồn. [Bàn giao UI/UX](002-local-multi-camera-ux.md) mô tả tương tác và trạng thái chi tiết. [Kế hoạch triển khai](../../.claude/plans/local-multi-camera-mvp.md) nêu cách kiểm tra từng bước.
 

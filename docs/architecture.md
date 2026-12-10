@@ -41,7 +41,7 @@ flowchart TB
 1. `POST /api/clips` nhận video, khu vực, camera và giờ ghi tùy chọn. Backend lưu nguồn vào `sources/`, thêm clip và tạo job `queued`, sau đó trả HTTP 202.
 2. Worker giữ khóa ở cấp kho, lấy một job và chuẩn hóa video thành `runs/<run_id>/video.mp4`. Video này là đầu vào của detector và cũng là tệp player phát, nên cả hai dùng cùng timeline.
 3. Trên mỗi frame được lấy mẫu, YOLO11n tìm bbox người. ByteTrack nối detection theo thời gian. Worker ghi bbox chuẩn hóa theo chiều rộng và chiều cao video vào `tracks.json`.
-4. Worker sinh caption cho bbox đầu tiên của track và lấy mẫu tiếp khi cách caption trước ít nhất **6 giây** theo cấu hình thử nghiệm mặc định. Crop được thu nhỏ nếu cạnh dài vượt **560 px**. Ollama nhận crop JPEG và sinh mô tả tiếng Anh dựa trên phần nhìn rõ.
+4. Worker sinh caption cho bbox đầu tiên của track và lấy mẫu tiếp theo khoảng cách cấu hình (mặc định 6 giây). Crop thu nhỏ tối đa 560 px và gửi cho Ollama. Bbox có thể chứa người khác, nên caption có thể gán nhầm đặc điểm.
 5. Python tách facts, worker lưu media, chuẩn bị chỉ mục theo cấu hình và công bố lần xử lý trong SQLite. Search chỉ đọc `published_run`. Nếu chạy lại clip, lần đã công bố vẫn khả dụng cho tới khi lần mới sẵn sàng.
 
 ```mermaid
@@ -75,6 +75,8 @@ Kho mặc định là `data/local` và có thể đổi bằng `FOOTAGE_ROOT`.
 | `traces.jsonl` | Trace nạp và tra cứu. Mỗi dòng có ID, thời gian từng bước, số lượt model và các bộ đếm có sẵn. |
 
 `track_id` chỉ có nghĩa trong một lần xử lý của một clip. Khóa gom thẻ là `(clip_id, run_id, track_id)`. `evidence_id` trỏ đến đúng **một quan sát**. `offset_ms` tính từ đầu video đã chuẩn hóa. Nếu có `recorded_at`, app cộng offset vào giờ bắt đầu ghi của clip để hiển thị và lọc theo giờ. Khi thiếu giờ ghi, vẫn mở theo offset trong clip.
+
+Khi người dùng xác nhận xóa clip upload, API xóa các run, observations, chỉ mục BM25 và media riêng của clip; từ chối clip đang xử lý. Clip đang chờ được xóa trong transaction khóa ghi để worker không nhận đồng thời. Cache vector dùng chung theo nội dung và model không gắn riêng với clip nên không xóa theo clip. Phiên live dùng API xóa riêng của backend live.
 
 ## Hợp đồng của pilot hybrid
 
@@ -113,10 +115,10 @@ flowchart TB
     R --> O["Trả thẻ, trạng thái và mốc bằng chứng"]
 ```
 
-1. Với yêu cầu một lượt từ UI, backend đọc khu vực, camera và giờ ghi ngay trong câu theo tên trong kho và các dạng thời gian hỗ trợ. Phạm vi lấy giao với bộ lọc thủ công, rồi lọc lần xử lý đã công bố. Nếu có dữ liệu để tìm, Qwen tách phần ngoại hình thành cặp điều kiện Việt–Anh. Client gửi thời điểm địa phương để giải nghĩa “hôm qua” hoặc “hôm nay”.
+1. Với yêu cầu một lượt từ UI, backend đọc khu vực, camera và giờ ghi ngay trong câu theo tên trong kho và các dạng thời gian hỗ trợ. Phạm vi lấy giao với bộ lọc thủ công, rồi lọc lần xử lý đã công bố. Nếu có dữ liệu để tìm, Qwen tách phần ngoại hình thành cặp điều kiện Việt–Anh. Một lớp ý định từ nhãn tiếng Việt bổ sung nhóm loại cặp và quan hệ mang cho truy xuất/xác minh, để phép dịch `cặp` thành `pair` không làm truy vấn trôi sang `a pair of pants`. Client gửi thời điểm địa phương để giải nghĩa “hôm qua” hoặc “hôm nay”.
 2. **Exhaustive** là đường đối chứng. Qwen đọc tất cả caption trong phạm vi, theo lô tối đa bốn quan sát. Đường này không cần index retrieval, còn số lượt model tăng theo số quan sát.
 3. **BM25** là mặc định thử nghiệm của app. Phương pháp này chuẩn hóa từ khóa tiếng Anh và dùng SQLite FTS5 để xếp mốc theo từng điều kiện. **Dense** nhúng caption/chunk và điều kiện tiếng Việt hoặc tiếng Anh, chuẩn hóa vector và so cosine trên phạm vi đã lọc. **Hybrid** kết hợp thứ hạng của hai nhánh bằng RRF. Mỗi vị trí đóng góp `1 / (60 + rank)`, sau khi giữ vị trí tốt nhất của mỗi mốc trong từng danh sách điều kiện.
-4. Đường có truy xuất lấy shortlist rồi xác minh. Quy tắc xử lý ca đủ rõ theo vật, màu và quan hệ trên cùng fact. Trường hợp còn ngữ cảnh dùng được có thể gửi Qwen đọc caption tại chính mốc đó. Mặc định API giữ **50 mốc** và gửi tối đa **12 quan sát** cho Qwen xác minh. Benchmark 003/004 dùng shortlist **30** để so các cấu hình.
+4. Đường có truy xuất lấy shortlist rồi xác minh. Quy tắc xử lý ca đủ rõ theo vật, màu và quan hệ trên cùng fact. Trường hợp còn ngữ cảnh dùng được có thể gửi Qwen đọc caption tại chính mốc đó. Mặc định API giữ **50 mốc** và gửi tối đa **12 quan sát** cho Qwen xác minh. Truy vấn cặp dùng shortlist riêng tối đa **200 mốc** để giảm bỏ sót giữa các loại cặp; phạm vi lớn hơn mức này được báo là chưa đầy đủ. Benchmark 003/004 dùng shortlist **30** để so các cấu hình.
 5. `POST /api/search` trả danh sách thẻ, phạm vi đã phân tích, cờ `verification_partial` khi phù hợp và `trace_id`. Debug cho phép xem điều kiện đã tách, shortlist và lý do theo `evidence_id`.
 
 Model sinh **caption ảnh** lúc nạp và **kết luận có cấu trúc** lúc tìm. API dựng thẻ từ các kết luận này. Kết quả người dùng nhận là thẻ và đoạn bằng chứng, kèm trạng thái từng điều kiện.
@@ -140,6 +142,7 @@ Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, hiện ả
 ## Giới hạn và cách kiểm tra
 
 - Mốc lấy mẫu là bằng chứng rời rạc. Thuộc tính xuất hiện ngắn hoặc bị che có thể không đi vào caption.
+- Khi search upload, bbox khác phủ từ 50% bbox mục tiêu tại cùng mốc dẫn đến unknown; ngưỡng này là heuristic, có thể bỏ sót nhầm người hoặc bỏ kết quả đúng. Thiếu tracking không tự loại kết quả, nhưng không chứng minh crop chỉ có người mục tiêu.
 - Chất lượng truy vấn phụ thuộc vào tracking, crop, caption, việc giữ đủ nghĩa câu tiếng Việt và quá trình xác minh. Có thể xem một **mốc đã vào shortlist** mà vẫn **chưa có thẻ khớp đủ** nếu thiếu bằng chứng ở tầng sau.
 - Phép đo **MEVA pilot 003** giữ exhaustive làm mặc định. Follow-up 004 đánh giá BM25 theo đặc điểm và `free_target` trên MOT17. Bản thử thủ công bật hai cấu hình này theo mặc định và lấy caption thưa hơn. Số đo 004 dùng khoảng 4 giây giữa hai caption cùng track. [Kết quả và giới hạn đo](benchmark-followup-004.md).
 
@@ -154,3 +157,47 @@ Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, hiện ả
 | [retrieval.py](../footage_search/retrieval.py), [search.py](../footage_search/search.py) | Chỉ mục, shortlist, xác minh, tính điểm và thẻ |
 | [tracing.py](../footage_search/tracing.py), [benchmark-hybrid.py](../scripts/benchmark-hybrid.py) | Trace, phép đo và dashboard |
 | [tests/](../tests/) | Fixture, kiểm thử API, media và ngữ nghĩa tra cứu |
+
+## Camera trực tiếp trong cùng ứng dụng
+
+[Spec 004](specs/004-live-camera-demo.md) bổ sung nguồn thu vào cùng app, không thay hợp đồng upload `clips/runs/published_run`. Kho video sở hữu hành động nạp/thu và lưu mục đã thu; Tra cứu chọn một nguồn hoặc cả hai. [Module live](../footage_search/live/) có local capture/pipeline và cloud store/scheduler/routes. Giao diện dùng chung ô tìm, thẻ và player, ánh xạ khác nhau theo loại nguồn.
+
+Mac giữ webcam trong browser, raw stream tạm, một FFmpeg segmenter liên tục và detector/tracker lấy mẫu. Các blob MediaRecorder không được coi là MP4 riêng. FFmpeg đóng segment H.264 theo PTS; local upload theo sequence/checksum, cloud ACK sau atomic media write và metadata commit. Raw spool còn được giữ để replay sau crash cho tới khi mọi segment được ACK; các MP4 local đã ACK có thể dọn trước. Candidate được chọn theo rate budget và độ cũ/chưa có lượt, rồi mới encode crop và ảnh toàn cảnh để tránh tải 60 người ở mọi frame.
+
+Crop live được gửi tới VLM ngay cả khi các bbox giao nhau. Metadata overlap không tự chứng minh thuộc tính thuộc người được theo dõi; khả năng gán nhầm vẫn còn.
+
+Đường segment live chuẩn hóa theo PTS đầu vào sang video CFR 15 FPS, timebase 1/15, sai số lượng tử tối đa một frame; không để FFmpeg suy diễn timebase WebM 1/1000 thành CFR 1.000 FPS. Nguồn trên 15 FPS có thể bị giảm frame video lưu để về 15 FPS. Đây là nhịp video lưu/xem của demo; offset phân tích vẫn lấy từ PTS thực, không từ số frame đã phân tích. Mã hóa H.264 CRF26, maxrate 5 Mbps/buffer 10 Mbps, giới hạn kích thước 1280×720 và không upscale nguồn nhỏ hơn. Giới hạn bitrate là cấu hình encoder, không phải cam kết dung lượng mỗi segment. [Pilot phát hiện và kiểm chứng lỗi FPS](live-real-test-20261210.md).
+
+VPS giữ `live.sqlite3`, media và candidate đã admitted trên filesystem của VPS. Queue caption giới hạn theo track, số job và byte, có TTL và refresh cooldown; dùng chung một model gate giữa caption và truy vấn live. Candidate giữ ID ổn định khi retry, không thay timestamp bằng lúc model hoàn thành. Các job persisted được nạp lại sau restart; dữ liệu frame chưa admitted trong RAM không có cam kết phục hồi.
+
+`media_uploaded_until_ms` khác `published_through_ms`: video đã lưu chưa phải bằng chứng đã phân tích. `live_windows` đóng liên tiếp sau khi admitted jobs kết thúc và media/index sẵn sàng. Observation chưa publish mang version 0; query chốt version và watermark trước parse/verify, chỉ đọc quan sát thuộc snapshot. Cửa sổ thiếu mẫu có skipped/reason, không suy ra đã kiểm tra mọi người. Tạo index trước publication, không giữ transaction chờ model.
+
+Evidence mang `segment_seq`, `segment_start_ms`, `seek_ms`, bbox và offset toàn phiên. Player dùng offset đoạn để seek và offset phiên để hiển thị/overlay. Proxy media giữ `Range`, HTTP 206 và headers tương ứng để browser tua được. Timeline dùng các segment đã commit, gồm cả phần không có observation; không tạo một bản video dài mới chỉ để tìm kiếm.
+
+Lỗi local/live backend được xử lý trong module live; có thể bỏ cấu hình live để dùng upload. Không yêu cầu một app backup riêng. Hai chế độ vẫn chung process local, tài nguyên Mac và Qwen/VPS, nên không cam kết chống lỗi toàn process/hạ tầng. Không chạy vòng xử lý nặng hoặc network blocking trên event loop HTTP; shutdown dừng task live có giới hạn và giữ spool chưa ACK.
+
+## Danh mục và tra cứu hợp nhất
+
+`GET /api/library` hợp metadata upload local và các phiên live cloud thành các mục có `source_key` dạng `upload:<clip_id>` hoặc `live:<session_id>`. Metadata live đã biết có cache local để mục trong kho không biến mất khi cloud ngừng kết nối; caption/index/embedding/media live vẫn giữ lâu dài trên VPS. Cache được đối chiếu lại khi kết nối, tránh hồi sinh phiên đã xóa. Trạng thái đang thu chỉ dựa vào capture đang chạy, không từ metadata tạo phiên cũ sau restart.
+
+`POST /api/search` nhận `source_types` (upload/live, mặc định cả hai) và `source_keys` tùy chọn, giữ bộ lọc cũ. Phạm vi từ câu tiếng Việt và bộ lọc lấy giao trên danh mục hợp nhất. Trước parse điều kiện, local yêu cầu cloud chốt tất cả phiên được chọn trong một read snapshot; cùng bộ criteria được dùng cho hai nhánh và xếp hạng chung. Snapshot phiên giữ watermark của chính version đó, không dùng mốc mới hơn khi query đang chạy.
+
+Khi cloud ngừng kết nối, tìm cả hai nguồn trả phần upload đã tìm cùng coverage/incomplete warning cho live. Chỉ tìm live báo không khả dụng rõ ràng. Legacy `clip_id` không namespaced tiếp tục chỉ video upload, tránh khớp nhầm ID phiên live. Backend protocol version 2 là điều kiện cho snapshot đa nguồn; backend cũ phải được đồng bộ source thủ công, không tự bật lại VM để cập nhật.
+
+### Điều khiển vòng đời demo trên Mac
+
+Launcher `scripts/demo.sh`/`demo.py` gọi GCP/SSH và quản lý process ngoài ứng dụng. App không gọi gcloud. Module `demo_runtime.py` chỉ bật API điều khiển local khi launcher truyền runtime ID/token; drain được truyền qua status camera hiện có, browser vẫn sở hữu MediaRecorder và gửi blob cuối qua đúng đường live. Ingress lease bắt đầu trước multipart parsing, ngăn ready sớm khi file chưa tới worker; request mới bị từ chối khi drain. Upload worker, cloud publication và dữ liệu cũ giữ hợp đồng hiện tại. [Spec LIVE-22/23](specs/004-live-camera-demo.md#7-launcher-mac-theo-lệnh-người-dùng).
+
+### Triển khai hoàn toàn local trên máy partner
+
+Backend profile `cloud` có thể chạy ở localhost cùng máy với app profile `local`; tên profile không quyết định vị trí triển khai. Ollama 11434, backend 8771 và app 8765 giữ cùng các ranh giới API như cấu hình VPS, nhưng lưu video/DB live trên ổ partner. Upload có thể chạy độc lập khi không đặt `LIVE_BACKEND_URL`. Unix/GCP lifecycle chỉ nằm trong launcher Mac tùy chọn, không là dependency import của app. [Hướng dẫn](partner-local-setup.md) · [Rà soát tương thích](partner-local-verification-20261210.md).
+
+### Playback live toàn phiên và evidence shirtless
+
+Segment vẫn là đơn vị ACK/lưu, còn player dùng MP4 concat-copy của prefix liên tục. `/video/manifest` pin cutoff và fingerprint; `/video` hỗ trợ Range/ETag, cache backend có FileLock/quota/TTL/lease; local gateway stream 256 KiB. UI không công khai ranh giới chunk. Query snapshot và video cutoff là hai ý nghĩa khác nhau: facts chỉ thuộc publication đã pin, video có thể bao gồm phần đã lưu nhưng chưa phân tích.
+
+Trạng thái shirtless là evidence explicit về thân trên, không suy từ việc thiếu garment fact. `upper_body.py` dùng chung ở parse/facts/verification; bổ sung body fact lúc đọc caption legacy mà không ghi lại observation. [Điều tra và nghiệm thu](live-playback-tro2-fix-20261211.md).
+
+Identity live dùng `(session, pipeline generation UUID, raw tracker ID)`, không reset theo độ trễ wall-clock giữa frame. Alias của ID legacy session/raw/timestamp chỉ áp dụng trên bản sao snapshot khi tìm và mở evidence; không ghi đè observation, không nối raw ID hoặc generation khác nhau.
+
+`evidence_reviews` là annotation ảnh append-only có publication version, hash crop/scene, model và prompt version. Maintenance review dùng scene đánh dấu bbox cùng crop để xác nhận đúng mục tiêu; phiên tăng version, watermark giữ nguyên. `snapshot_at` chỉ đưa review đã công bố ở hoặc trước version vào facts đọc tại thời điểm đó; evidence API cũng tôn trọng version. Caption/facts/track gốc không đổi, search không tự đánh giá lại ảnh. [Hợp đồng LIVE-27/28 và kiểm chứng](live-shirtless-tracks-fix-20261211.md).

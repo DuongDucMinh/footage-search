@@ -1,12 +1,14 @@
 # footage-search
 
-Tra cứu người trong video đã ghi bằng mô tả ngoại hình tiếng Việt. Nạp clip theo khu vực và camera, đợi lập chỉ mục, rồi mở video từ thẻ kết quả. Mỗi thẻ cho biết điều kiện nào **khớp**, **không khớp** hoặc **chưa xác minh** tại mốc bằng chứng.
+Tra cứu người trong video đã ghi hoặc phiên camera trực tiếp bằng mô tả ngoại hình tiếng Việt. Nạp clip hoặc thu camera trong **Kho video**, rồi mở ảnh và video từ thẻ kết quả. Mỗi thẻ cho biết điều kiện nào **khớp**, **không khớp** hoặc **chưa xác minh** tại mốc bằng chứng.
 
 ![Giao diện thực tế trả kết quả tìm áo đen từ camera M012 và M017 trên hai clip MOT17](docs/images/search-real.jpg)
 
 Ảnh chụp app cổng 8765 khi chạy câu **“Tìm người mặc áo đen ở đường phố và siêu thị”**. App đã tra cứu **2 clip từ 2 camera**. [Nguồn video và cách nạp](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm)
 
 ## Bắt đầu
+
+**Partner chạy trên máy riêng (Windows, macOS hoặc Linux):** dùng [hướng dẫn hoàn toàn local](docs/partner-local-setup.md), gồm upload và camera trực tiếp với backend localhost. Không cần VPS/gcloud. Launcher `demo.sh` bên dưới chỉ dành cho cấu hình Mac/VPS của chủ dự án.
 
 ### 1. Chuẩn bị mã nguồn và video
 
@@ -24,7 +26,7 @@ cd footage-search
 
 Cài [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Ollama](https://ollama.com/download), sau đó mở Ollama. Cài [Git](https://git-scm.com/downloads) nếu dùng lộ trình clone. Chạy từ thư mục chứa `pyproject.toml`. Lần đầu, `uv` có thể tải Python 3.11 và Ollama tải Qwen3-VL khoảng 1,9 GB.
 
-**macOS · Terminal**
+**macOS/Linux · Terminal**
 
 ```sh
 uv venv --python 3.11
@@ -54,14 +56,18 @@ Giữ Ollama chạy và khởi động app trong terminal của dự án.
 
 | Hệ điều hành | Lệnh khởi động |
 | --- | --- |
-| macOS | `.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
+| macOS/Linux | `.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
 | Windows | `.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
 
-1. Mở [Kho video](http://127.0.0.1:8765/#kho-video), chọn **Nạp clip** và điền thông tin theo [bảng 7 video demo](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Với gói của nhóm, bắt đầu bằng `MOT17-07-street-00-10.mp4`. Nếu chưa có gói, dùng [clip công khai tải trực tiếp và câu hỏi đi kèm](docs/setup.md#nạp-và-tra-cứu-một-video).
+1. Mở [Kho video](http://127.0.0.1:8765/#kho-video), chọn **Nạp video có sẵn** và điền thông tin theo [bảng 7 video demo](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Với gói của nhóm, bắt đầu bằng `MOT17-07-street-00-10.mp4`. Nếu chưa có gói, dùng [clip công khai tải trực tiếp và câu hỏi đi kèm](docs/setup.md#nạp-và-tra-cứu-một-video).
 2. Khi clip báo **Sẵn sàng**, bấm tên clip để mở Tra cứu với bộ lọc đúng nguồn. Với clip trên, gửi `Tìm người mặc áo trắng và váy xanh lá`.
 3. Mở một thẻ và kiểm tra ảnh bằng chứng, trạng thái từng điều kiện và mốc video. Giữ terminal chạy trong suốt buổi thử. Dùng `Ctrl+C` để dừng app khi xong.
 
 **Nếu muốn thử nhiều nguồn**, nạp clip đường phố và siêu thị. Xóa bộ lọc đã chọn trước đó, rồi gửi `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi hiển thị phải gồm **M017** và **M012**.
+
+**Thu trực tiếp (demo):** trước tiên bật backend live theo [hướng dẫn local cho partner](docs/partner-local-setup.md#5-tùy-chọn-camera-trực-tiếp-cũng-chạy-hoàn-toàn-local) hoặc [hướng dẫn Mac/VPS của chủ dự án](docs/live-startup.md). Trong **Kho video**, chọn **Thu trực tiếp**, điền khu vực/mã camera và bấm **Kết nối camera**. Phiên kết thúc nằm lại trong kho để xem và tra cứu sau. Tab **Tra cứu** cho chọn **Video đã nạp**, **Video thu trực tiếp**, hoặc **cả hai**; có thể tìm trong lúc camera vẫn thu trên phần dữ liệu đã xử lý. Trong cấu hình partner, video và dữ liệu live nằm trên máy partner; cấu hình Mac/VPS lưu dữ liệu live trên VPS và giữ phần tạm có giới hạn trên Mac. Khi backend live không khả dụng, tìm cả hai nguồn trả phần upload cùng cảnh báo. [Spec](docs/specs/004-live-camera-demo.md) · [Pilot VPS](docs/live-real-test-20261210.md). Chưa xác minh hiệu năng trong lớp 60 người.
+
+**Mac của chủ dự án · bật/tắt toàn bộ demo:** từ thư mục repository, dùng `./scripts/demo.sh start` để bật VPS/backend/tunnel/app và mở trình duyệt; `./scripts/demo.sh stop` để hoàn tất thu/xử lý rồi tắt toàn bộ. `./scripts/demo.sh status` xem trạng thái. [Hướng dẫn launcher và log](docs/live-startup.md).
 
 ## Kiểm tra giao diện không cần model
 
