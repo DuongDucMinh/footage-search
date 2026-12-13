@@ -55,19 +55,19 @@ Dùng `uv --version` và `ollama --version` để kiểm tra cài đặt. Nếu 
 
 ## Nạp bộ 7 video demo cho nhóm
 
-Bộ video nằm trong `demo-videos/video-mau.zip`. Sau khi clone repo, chạy lệnh tương ứng từ thư mục gốc dự án để giải nén 7 tệp vào cùng thư mục `demo-videos/`.
+Bộ 7 video cũ nằm trong `archive/demo-legacy/video-mau.zip`. Sau khi clone repo, chạy lệnh tương ứng từ thư mục gốc dự án để giải nén 7 tệp vào một thư mục riêng. Bộ 10 video mới nằm trong `demo-videos/video-demo-moi.zip` và được lưu bằng Git LFS; sau khi cài Git LFS, chạy `git lfs pull`, rồi giải nén ZIP để thử. Các video lẻ không được Git đồng bộ.
 
 ```sh
-unzip -n demo-videos/video-mau.zip -d demo-videos
+unzip -n archive/demo-legacy/video-mau.zip -d data/demo-inputs
 ```
 
 ```powershell
-Expand-Archive -LiteralPath .\demo-videos\video-mau.zip -DestinationPath .\demo-videos
+Expand-Archive -LiteralPath .\archive\demo-legacy\video-mau.zip -DestinationPath .\data\demo-inputs
 ```
 
 Nếu đã có video giải nén từ trước, kiểm tra nội dung thư mục trước khi chạy lại. Với gói ZIP bàn giao đã nhận trước đây, video nằm trong `data/demo-inputs/`. Mỗi máy tạo kho SQLite và chỉ mục riêng khi nạp clip.
 
-Trên máy phát triển, có thể tập trung video đầu vào tại `demo-videos/`: bộ 7 clip giải nén ở thư mục gốc, các clip thử độc lập ở `thu-nghiem-moi/`, và video nguồn của các thử nghiệm trước ở `nguon-cu/`. Hai thư mục sau là dữ liệu cục bộ, không có sẵn trong checkout mới. Các đường dẫn cũ trong `data/meva/` và `data/mot17/` trên máy đã sắp xếp có thể là liên kết tới `nguon-cu/`. Riêng `data/local/` và các thư mục `library/` chứa video, database và kết quả do ứng dụng quản lý; không di chuyển thủ công các tệp bên trong.
+Trên máy phát triển, `demo-videos/` giữ bộ video mới được chọn. Các video demo cũ được lưu cục bộ trong `data/demo-videos-luu-tru-20261213/`; symlink trong `data/meva/` và `data/mot17/` đã được trỏ lại tới vị trí lưu trữ này. Các dữ liệu cục bộ này không có sẵn trong checkout mới. `data/local/` và các thư mục `library/` chứa video, database và kết quả do ứng dụng quản lý; không di chuyển thủ công các tệp bên trong.
 
 Khi chọn clip để thử độc lập, đối chiếu cả sequence đã dùng trong các báo cáo lẫn checksum của file trong các kho hiện có. Một tên file khác không chứng minh video mới; checksum trùng xác nhận file giống hệt, còn checksum khác không loại trừ hai đoạn cùng nguồn hoặc chồng thời gian. Kiểm tra độ phân giải của file tải về, vì file xem trước có thể thấp hơn độ phân giải sequence được công bố.
 
@@ -76,7 +76,7 @@ Khi chọn clip để thử độc lập, đối chiếu cả sequence đã dùn
 3. Bấm **Nạp và xử lý** cho từng tệp. Kiểm tra cả 7 dòng báo **Sẵn sàng**. Worker xử lý lần lượt, có thể tiếp tục nạp khi một clip khác đang chạy.
 4. Thử câu `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi phải gồm **M017** và **M012**. Thử thêm `Tìm người mặc áo trắng và váy xanh lá tại camera M017`, rồi mở thẻ để xem mốc bằng chứng.
 
-| Tệp trong `demo-videos/` | Khu vực | Mã camera | Tên camera |
+| Tệp trong bộ 7 video cũ | Khu vực | Mã camera | Tên camera |
 | --- | --- | --- | --- |
 | `G639-source-00m20s-to-00m42s.mp4` | `school` | `G639` | Lối đi cạnh tòa nhà |
 | `G336-source-00m20s-to-00m42s.mp4` | `school` | `G336` | Đường vòng sân trường |

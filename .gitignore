@@ -17,6 +17,8 @@
 /demo-videos/*.mp4
 /demo-videos/thu-nghiem-moi/
 /demo-videos/nguon-cu/
+/demo-videos/bo-sung-20261213/
+/demo-videos/bo-video-ro-net/
 
 # Local caches and build outputs
 .DS_Store

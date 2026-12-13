@@ -15,7 +15,7 @@ Tra cứu người trong video đã ghi hoặc phiên camera trực tiếp bằn
 Chọn cách lấy dự án theo tài liệu bạn nhận được.
 
 - **Có gói demo của nhóm.** Giải nén ZIP và mở Terminal hoặc PowerShell trong thư mục `footage-search` chứa tệp `pyproject.toml`. Bộ 7 video nằm trong `data/demo-inputs/`.
-- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống và gói video `demo-videos/video-mau.zip`. Giải nén tại chỗ rồi nạp theo [hướng dẫn](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm).
+- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống và gói video cũ `archive/demo-legacy/video-mau.zip`. Xem [hướng dẫn](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Bộ 10 video mới nằm trong `demo-videos/video-demo-moi.zip` và dùng Git LFS; cài Git LFS và chạy `git lfs pull` sau khi clone. ZIP có thông tin nguồn và checksum.
 
 ```sh
 git clone https://github.com/DuongDucMinh/footage-search.git

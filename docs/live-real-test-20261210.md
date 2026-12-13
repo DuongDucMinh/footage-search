@@ -4,7 +4,7 @@ Người dùng cho phép bật lại VPS để kiểm tra video thật, sau đó
 
 ## Môi trường và phạm vi
 
-Mac chạy ứng dụng local, YOLO/tracking qua MPS; Chrome headless dùng tệp làm nguồn camera qua MediaRecorder thật. Nguồn là `demo-videos/MOT17-07-street-00-10.mp4` (SHA256 `68fb42b40f4bf1543fc0f987ec82691378ceea2139a7e33c5746b63d04b8e6da`), xuất thành camera 1280×720, 15 FPS và lặp lại. [Ghi công và giấy phép](../demo-videos/SOURCES.md#mot17). Không quay webcam vật lý hoặc footage lớp học.
+Mac chạy ứng dụng local, YOLO/tracking qua MPS; Chrome headless dùng tệp làm nguồn camera qua MediaRecorder thật. Nguồn là `demo-videos/MOT17-07-street-00-10.mp4` (SHA256 `68fb42b40f4bf1543fc0f987ec82691378ceea2139a7e33c5746b63d04b8e6da`), xuất thành camera 1280×720, 15 FPS và lặp lại. [Ghi công và giấy phép](../archive/demo-legacy/SOURCES.md#mot17). Không quay webcam vật lý hoặc footage lớp học.
 
 VPS `footage-ollama`, NVIDIA L4, Ollama/Qwen và backend cloud thật; source backend mới đã đồng bộ. Không mock detector, caption, query, DB, media hoặc network trong lượt này. Dùng kho upload/spool tạm riêng trên Mac và `~/footage-live/realtest-runtime-20261209` trên VPS. Không dùng DB/media `~/footage-live/runtime` hay xử lý lại TRO-1 của người dùng.
 
