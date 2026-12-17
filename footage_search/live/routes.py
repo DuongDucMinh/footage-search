@@ -10,10 +10,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from footage_search.retrieval import SearchOptions
+from footage_search.retrieval import SearchOptions, verify
+from footage_search.captions import facts_for_row
 from footage_search.search import parse_date, search
 from footage_search.models import ModelError
 from footage_search.retrieval import RetrievalUnavailable
+from footage_search.tracing import Trace
 from .store import LiveCapacityError, LiveConflict, LiveNotFound, LiveStore, LiveTrackingUnavailable
 from .scheduler import CaptionScheduler, FairModelGate
 from .playback import PlaybackConflict, PlaybackError, PlaybackMaterializer
@@ -50,6 +52,16 @@ class LiveSearch(BaseModel):
 
 class SnapshotRequest(BaseModel):
     session_ids: list[str] = Field(min_length=1,max_length=200)
+
+
+class PreviewQuery(BaseModel):
+    query: str = Field(min_length=1,max_length=600)
+
+
+class PreviewMatches(BaseModel):
+    criteria: list[tuple[str,str]] = Field(default_factory=list,max_length=16)
+    since_ms: int = Field(ge=0)
+    track_ids: list[str] = Field(default_factory=list,max_length=100)
 
 
 class TrackingBatch(BaseModel):
@@ -187,6 +199,75 @@ def register_cloud_routes(app, model, root: Path, *, store=None, clock=None,
                     for row in live.timeline(session_id)]
         except LiveNotFound as exc:
             raise HTTPException(404, "Không tìm thấy phiên live.") from exc
+
+    @app.post("/api/live/sessions/{session_id}/preview-query")
+    def preview_query(session_id: str, body: PreviewQuery):
+        if not live.get(session_id):
+            raise HTTPException(404,"Không tìm thấy phiên live.")
+        if not body.query.strip():
+            raise HTTPException(422,"Nhập mô tả ngoại hình để tô sáng.")
+        try:
+            with gate:
+                criteria=model.parse(body.query.strip())
+        except (ValueError,ModelError) as exc:
+            raise HTTPException(422,str(exc)) from exc
+        if (not criteria or len(criteria)>16 or
+                any(not label.strip() or not english.strip() for label,english in criteria)):
+            raise HTTPException(422,"Cần 1–16 đặc điểm ngoại hình tại cùng một thời điểm.")
+        return {"criteria":criteria}
+
+    @app.post("/api/live/sessions/{session_id}/preview-matches")
+    def preview_matches(session_id: str, body: PreviewMatches):
+        if not live.get(session_id):
+            raise HTTPException(404,"Không tìm thấy phiên live.")
+        if any(not label.strip() or not english.strip() or len(label)>200 or len(english)>300
+               for label,english in body.criteria):
+            raise HTTPException(422,"Đặc điểm truy vấn không hợp lệ.")
+        if any(not track_id or len(track_id)>150 for track_id in body.track_ids):
+            raise HTTPException(422,"Track ID không hợp lệ.")
+        # Version 0 is a completed caption awaiting window publication. This
+        # endpoint is deliberately provisional and never changes search snapshots.
+        with live.connect() as db:
+            if body.track_ids:
+                # The person readout needs the latest caption for each visible
+                # track even when Qwen took longer than the match freshness window.
+                rows=[]
+                for track_id in dict.fromkeys(body.track_ids):
+                    row=db.execute(
+                        "SELECT * FROM observations WHERE session_id=? AND track_id=? ORDER BY offset_ms DESC LIMIT 1",
+                        (session_id,track_id)).fetchone()
+                    if row is not None:
+                        rows.append(dict(row))
+            else:
+                rows=[dict(row) for row in db.execute(
+                    "SELECT * FROM observations WHERE session_id=? AND offset_ms>=? ORDER BY offset_ms DESC LIMIT 300",
+                    (session_id,body.since_ms))]
+        for row in rows:
+            row["facts"]=json.loads(row["facts"]) if row["facts"] else None
+            row["evidence_overlap_ambiguous"]=bool(row["overlap_detected"])
+        latest_rows=[]
+        seen_tracks=set()
+        for row in rows:
+            if row["track_id"] not in seen_tracks:
+                seen_tracks.add(row["track_id"])
+                latest_rows.append(row)
+        verdicts={}
+        if body.criteria:
+            verdicts,_=verify(model,latest_rows,body.criteria,SearchOptions(verify_limit=0),Trace("live_preview"))
+        matches={}
+        people=[]
+        for row in latest_rows:
+            people.append({"track_id":row["track_id"],"evidence_id":row["evidence_id"],
+                "offset_ms":row["offset_ms"],"provisional":row["version"]==0,
+                "overlap_ambiguous":row["evidence_overlap_ambiguous"],
+                "features":[{"relation":fact["relation"],"description":fact["description"]}
+                            for fact in facts_for_row(row)]})
+            if (body.criteria and row["offset_ms"]>=body.since_ms and
+                    all(item["status"]=="match" for item in verdicts[row["evidence_id"]])):
+                matches[row["track_id"]]={"track_id":row["track_id"],
+                    "evidence_id":row["evidence_id"],"offset_ms":row["offset_ms"],
+                    "provisional":row["version"]==0}
+        return {"matches":list(matches.values()),"people":people}
 
     @app.post("/internal/live/sessions/{session_id}/track-batches")
     def append_tracking_batch(session_id: str, body: TrackingBatch):

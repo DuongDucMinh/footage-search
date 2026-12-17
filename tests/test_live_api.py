@@ -66,6 +66,48 @@ def add_observation(store, session_id, *, window_seq, evidence_id, offset_ms, ca
     })
 
 
+def test_preview_matches_require_one_completed_unambiguous_observation(tmp_path):
+    app, store = app_with_live(tmp_path / "cloud", FixtureEngine())
+    session_id = store.create("school", "G001")["session_id"]
+    store.commit_segment(session_id, 0, b"synthetic media", 0, 5000)
+    add_observation(store, session_id, window_seq=0, evidence_id="red", offset_ms=1000,
+                    caption="A person wearing a red shirt.")
+    add_observation(store, session_id, window_seq=0, evidence_id="bag", offset_ms=2000,
+                    caption="A person carrying a black bag.")
+    with TestClient(app) as client:
+        prefix = f"/api/live/sessions/{session_id}"
+        parsed = client.post(f"{prefix}/preview-query", json={"query":"red shirt, black bag"})
+        assert parsed.status_code == 200
+        features_only = client.post(f"{prefix}/preview-matches", json={"criteria":[],"since_ms":0})
+        assert features_only.status_code == 200
+        assert features_only.json()["matches"] == []
+        people = features_only.json()["people"]
+        assert [person["evidence_id"] for person in people] == ["bag"]
+        assert people[0]["features"] == [{"relation":"carrying","description":"a black bag"}]
+        split = client.post(f"{prefix}/preview-matches", json={"criteria":parsed.json()["criteria"],"since_ms":0})
+        assert split.status_code == 200
+        assert split.json()["matches"] == []
+
+        add_observation(store, session_id, window_seq=0, evidence_id="both", offset_ms=3000,
+                        caption="A person wearing a red shirt and carrying a black bag.")
+        single = client.post(f"{prefix}/preview-matches", json={"criteria":parsed.json()["criteria"],"since_ms":0})
+        assert [item["evidence_id"] for item in single.json()["matches"]] == ["both"]
+        assert single.json()["matches"][0]["provisional"] is True
+        assert {fact["description"] for fact in single.json()["people"][0]["features"]} == {"a red shirt", "a black bag"}
+
+        old_caption = client.post(f"{prefix}/preview-matches", json={
+            "criteria":parsed.json()["criteria"],"since_ms":15000,"track_ids":["track-1"]})
+        assert old_caption.status_code == 200
+        assert old_caption.json()["matches"] == []
+        assert old_caption.json()["people"][0]["evidence_id"] == "both"
+
+        with store.connect() as db:
+            db.execute("UPDATE observations SET overlap_detected=1 WHERE evidence_id='both'")
+        ambiguous = client.post(f"{prefix}/preview-matches", json={"criteria":parsed.json()["criteria"],"since_ms":0})
+        assert ambiguous.json()["matches"] == []
+        assert ambiguous.json()["people"][0]["overlap_ambiguous"] is True
+
+
 def synthetic_mp4_segment(path, color):
     import subprocess
     subprocess.run([get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",

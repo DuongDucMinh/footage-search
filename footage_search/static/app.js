@@ -12,6 +12,11 @@ const playerBox = stage.querySelector(".player-box");
 const zoomCanvas = get("zoom-canvas");
 const zoomContext = zoomCanvas.getContext("2d");
 const statusLabels = {match: "Khớp", mismatch: "Không khớp", unknown: "Chưa xác minh"};
+// Live preview timing: edit these values to change box and caption freshness.
+const LIVE_DETECTION_STALE_MS = 1500;
+const LIVE_MATCH_STALE_MS = 15000;
+const LIVE_CAPTION_AGE_LABEL_MS = 10000;
+
 let clips = [];
 let catalogItems = [];
 let cameraSources = new Map();
@@ -44,6 +49,17 @@ let liveFinalizePending = false;
 let liveStopping = false;
 let livePollTimer = null;
 let liveFrameTimer = null;
+let liveDetectionTimer = null;
+let liveMatchTimer = null;
+let liveDetectionBusy = false;
+let liveMatchBusy = false;
+let liveDetections = null;
+let liveDetectionReceivedAt = 0;
+let liveCriteria = null;
+let liveMatches = new Map();
+let livePeople = new Map();
+let liveFeatureError = "";
+let liveQueryRevision = 0;
 let sourceTypes = ["upload", "live"];
 let libraryAvailability = {upload:{available:true},live:{available:false,configured:false}};
 let timelineReturnFocus = null;
@@ -252,7 +268,141 @@ function stopLocalStream() {
   liveStream = null;
   get("camera-preview").srcObject = null;
   get("camera-preview").hidden = true;
+  get("camera-stage").hidden = true;
+  liveDetections = null;
+  liveMatches.clear();
+  livePeople.clear();
+  liveFeatureError="";
+  drawLiveBoxes();
 }
+
+function drawLiveBoxes() {
+  const canvas=get("camera-boxes"), preview=get("camera-preview");
+  const personDetails=get("live-person-features");
+  const width=preview.clientWidth, height=preview.clientHeight;
+  const ratio=window.devicePixelRatio || 1;
+  canvas.width=Math.round(width*ratio); canvas.height=Math.round(height*ratio);
+  const ctx=canvas.getContext("2d");
+  ctx.scale(ratio,ratio);
+  if (!liveDetections || performance.now()-liveDetectionReceivedAt>LIVE_DETECTION_STALE_MS ||
+      !preview.videoWidth || !preview.videoHeight) {
+    personDetails.replaceChildren();
+    personDetails.dataset.rows="";
+    return;
+  }
+  const scale=Math.min(width/preview.videoWidth,height/preview.videoHeight);
+  const imageWidth=preview.videoWidth*scale, imageHeight=preview.videoHeight*scale;
+  const dx=(width-imageWidth)/2, dy=(height-imageHeight)/2;
+  const detailRows=[];
+  for (const item of liveDetections.boxes || []) {
+    const box=item.bbox;
+    if (!Array.isArray(box) || box.length!==4 || !box.every(value=>Number.isFinite(value) && value>=0 && value<=1) ||
+        box[0]>=box[2] || box[1]>=box[3]) continue;
+    const match=liveMatches.get(item.track_id);
+    const fresh=match && liveDetections.timestamp_ms-match.offset_ms>=0 &&
+      liveDetections.timestamp_ms-match.offset_ms<=LIVE_MATCH_STALE_MS;
+    const x=dx+box[0]*imageWidth, y=dy+box[1]*imageHeight;
+    const w=(box[2]-box[0])*imageWidth, h=(box[3]-box[1])*imageHeight;
+    ctx.strokeStyle=fresh ? "#32cf71" : "#fff";
+    ctx.lineWidth=3;
+    ctx.strokeRect(x,y,w,h);
+    const label=fresh ? `Khớp tạm · ${item.track_id.slice(-5)}` : `Người · ${item.track_id.slice(-5)}`;
+    ctx.font="bold 13px sans-serif";
+    const labelWidth=ctx.measureText(label).width+10;
+    ctx.fillStyle=fresh ? "#126334" : "#263b38";
+    ctx.fillRect(x,Math.max(0,y-21),labelWidth,21);
+    ctx.fillStyle="#fff";
+    ctx.fillText(label,x+5,Math.max(15,y-6));
+    const person=livePeople.get(item.track_id);
+    const features=person?.features || [];
+    const captionAge=person ? liveDetections.timestamp_ms-person.offset_ms : 0;
+    const ageLabel=captionAge>LIVE_CAPTION_AGE_LABEL_MS ? ` · caption ${Math.round(captionAge/1000)} giây trước` : "";
+    const featureText=liveFeatureError || (person
+      ? features.length ? `${person.overlap_ambiguous ? "Có thể lẫn người · " : ""}${features.map(fact=>`${fact.relation} ${fact.description}`).join(" · ")}${ageLabel}`
+        : `Qwen chưa trích được đặc điểm${ageLabel}`
+      : "Chưa có caption cho track này");
+    detailRows.push(`Người ${item.track_id.slice(-5)} · ${featureText}`);
+    ctx.font="12px sans-serif";
+    const maxTextWidth=Math.min(320,width-8);
+    let shown=featureText;
+    while (shown.length>1 && ctx.measureText(shown).width>maxTextWidth-16) shown=shown.slice(0,-1);
+    if (shown!==featureText) shown=shown.trimEnd()+"…";
+    const featureX=Math.max(0,Math.min(x,width-ctx.measureText(shown).width-12));
+    const featureY=Math.min(height-20,Math.max(0,y+5));
+    ctx.fillStyle="rgba(16,37,34,.88)";
+    ctx.fillRect(featureX,featureY,ctx.measureText(shown).width+12,20);
+    ctx.fillStyle="#fff";
+    ctx.fillText(shown,featureX+6,featureY+14);
+  }
+  const detailKey=detailRows.join("\n");
+  if (personDetails.dataset.rows!==detailKey) {
+    personDetails.replaceChildren(...detailRows.map(row=>element("p",row)));
+    personDetails.dataset.rows=detailKey;
+  }
+}
+
+async function refreshLiveDetections() {
+  if (!liveSession || liveDetectionBusy || liveRecorder?.state!=="recording") return;
+  liveDetectionBusy=true;
+  const sessionId=liveSession.session_id;
+  try {
+    const result=await api(`/api/live/sessions/${encodeURIComponent(sessionId)}/detections/latest`,{cache:"no-store"});
+    if (liveSession?.session_id!==sessionId) return;
+    if (!liveDetections || result.sequence>liveDetections.sequence) {
+      liveDetections=result;
+      liveDetectionReceivedAt=performance.now();
+    }
+    drawLiveBoxes();
+  } catch { liveDetections=null; drawLiveBoxes(); }
+  finally { liveDetectionBusy=false; }
+}
+
+async function refreshLiveMatches() {
+  if (!liveSession || !liveDetections || liveMatchBusy || liveRecorder?.state!=="recording") return;
+  liveMatchBusy=true;
+  const sessionId=liveSession.session_id, revision=liveQueryRevision;
+  try {
+    const trackIds=[...new Set((liveDetections.boxes || []).map(item=>item.track_id))].slice(0,100);
+    const result=await api(`/api/live/sessions/${encodeURIComponent(sessionId)}/preview-matches`,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({criteria:liveCriteria || [],since_ms:Math.max(0,liveDetections.timestamp_ms-LIVE_MATCH_STALE_MS),track_ids:trackIds})});
+    if (liveSession?.session_id!==sessionId || revision!==liveQueryRevision) return;
+    if (!Array.isArray(result.people)) throw new Error("Backend live chưa hỗ trợ hiển thị đặc điểm; cần cập nhật và khởi động lại backend.");
+    liveFeatureError="";
+    liveMatches=new Map((result.matches || []).map(item=>[item.track_id,item]));
+    livePeople=new Map(result.people.map(item=>[item.track_id,item]));
+    drawLiveBoxes();
+  } catch (error) {
+    liveMatches.clear(); livePeople.clear();
+    liveFeatureError=error.message || "Không tải được caption từ backend live.";
+    drawLiveBoxes();
+  }
+  finally { liveMatchBusy=false; }
+}
+
+get("live-preview-query-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const revision=++liveQueryRevision, value=get("live-preview-query").value.trim();
+  liveCriteria=null; liveMatches.clear(); drawLiveBoxes();
+  const status=get("live-preview-query-status");
+  const extracted=get("live-query-features");
+  extracted.textContent="Đặc điểm truy vấn: chưa phân tích.";
+  if (!value) { status.textContent="Khung trắng: người được phát hiện. Nhập mô tả để tô sáng khớp tạm thời bằng khung xanh lá."; return; }
+  if (!liveSession || liveRecorder?.state!=="recording") {
+    status.textContent="Hãy kết nối camera trước khi áp dụng mô tả."; return;
+  }
+  const sessionId=liveSession.session_id;
+  status.textContent="Đang phân tích mô tả…";
+  try {
+    const result=await api(`/api/live/sessions/${encodeURIComponent(sessionId)}/preview-query`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:value})});
+    if (revision!==liveQueryRevision || liveSession?.session_id!==sessionId) return;
+    liveCriteria=result.criteria;
+    extracted.textContent=`Đặc điểm truy vấn: ${result.criteria.map(([label,english])=>`${label} (${english})`).join(" · ")}`;
+    status.textContent="Khung xanh lá: khớp tạm từ một caption gần đây; khung trắng: người được phát hiện.";
+    void refreshLiveMatches();
+  } catch(error) { if (revision===liveQueryRevision) status.textContent=error.message; }
+});
 
 async function uploadLiveChunk(blob, seq) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
@@ -376,6 +526,7 @@ async function startLiveCapture() {
     const preview = get("camera-preview");
     preview.srcObject = liveStream;
     preview.hidden = false;
+    get("camera-stage").hidden = false;
     await preview.play();
     if (typeof MediaRecorder === "undefined") throw new Error("Trình duyệt này không hỗ trợ ghi camera.");
     const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
@@ -384,6 +535,8 @@ async function startLiveCapture() {
     const created = await api("/api/live/sessions", {method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({area:get("live-area").value.trim(),camera:get("live-camera").value.trim(),recorded_at:localTimestamp(),video_mime_type:mime,chunk_duration_ms:2000})});
     liveSession = created;
+    ++liveQueryRevision; liveCriteria=null; liveMatches.clear(); livePeople.clear(); liveFeatureError=""; liveDetections=null;
+    get("live-query-features").textContent="Đặc điểm truy vấn: chưa phân tích.";
     get("live-session-select").replaceChildren(new Option(`${get("live-camera").value.trim()} · phiên hiện tại`, created.session_id));
     get("live-session-select").disabled = false;
     liveStartedAt = performance.now();
@@ -403,8 +556,12 @@ async function startLiveCapture() {
     setLiveStatus("Đang thu camera · quyền có thể thu hồi bằng Dừng thu.", "Đang xử lý dữ liệu");
     livePollTimer = setInterval(refreshLiveStatus, 2500);
     let frameSeq = 0;
+    let previewFrameCallbackPending = false;
+    let lastPreviewSampleAt = -Infinity;
     const captureFrame = captureMs => {
-      if (liveFrameInFlight || preview.readyState < 2 || !preview.videoWidth) return;
+      const now = performance.now();
+      if (liveFrameInFlight || now-lastPreviewSampleAt<333 || preview.readyState < 2 || !preview.videoWidth) return;
+      lastPreviewSampleAt = now;
       liveFrameInFlight = true;
       const canvas = document.createElement("canvas");
       const scale = Math.min(1,1920/preview.videoWidth);
@@ -424,9 +581,17 @@ async function startLiveCapture() {
     liveFrameTimer = setInterval(() => {
       if (!liveSession || liveFrameInFlight || preview.readyState < 2 || !preview.videoWidth) return;
       if (preview.requestVideoFrameCallback) {
-        preview.requestVideoFrameCallback((_,metadata)=>captureFrame(Math.max(0,Math.round(metadata.mediaTime*1000-liveFrameOriginMs))));
+        if (previewFrameCallbackPending) return;
+        previewFrameCallbackPending = true;
+        preview.requestVideoFrameCallback((_,metadata)=>{
+          previewFrameCallbackPending = false;
+          if (liveRecorder?.state === "recording" && liveSession?.session_id === created.session_id)
+            captureFrame(Math.max(0,Math.round(metadata.mediaTime*1000-liveFrameOriginMs)));
+        });
       } else captureFrame(Math.max(0,Math.round(performance.now()-liveStartedAt)));
-    }, created.sample_interval_ms || 200);
+    }, 333);
+    liveDetectionTimer=setInterval(refreshLiveDetections,333);
+    liveMatchTimer=setInterval(refreshLiveMatches,1000);
     refreshLiveStatus();
     updateSourceSelection();
     refreshLiveSessions();
@@ -446,8 +611,13 @@ async function stopLiveCapture() {
   get("camera-stop").disabled = true;
   if (livePollTimer) clearInterval(livePollTimer);
   if (liveFrameTimer) clearInterval(liveFrameTimer);
+  if (liveDetectionTimer) clearInterval(liveDetectionTimer);
+  if (liveMatchTimer) clearInterval(liveMatchTimer);
   livePollTimer = null;
   liveFrameTimer = null;
+  liveDetectionTimer = liveMatchTimer = null;
+  ++liveQueryRevision; liveCriteria=null;
+  get("live-query-features").textContent="Đặc điểm truy vấn: chưa phân tích.";
   if (liveRecorder?.state === "recording") await new Promise(resolve => {
     liveRecorder.addEventListener("stop", resolve, {once:true}); liveRecorder.stop();
   });

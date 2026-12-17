@@ -40,6 +40,7 @@ class FramePipeline:
         self.max_frame_bytes = max_frame_bytes
         self.frame_lock = threading.Condition()
         self.latest = None
+        self.latest_detection = None
         self.last_seq, self.last_ms = -1, -1
         self.dropped = 0
         self.closed = False
@@ -78,6 +79,14 @@ class FramePipeline:
             self.last_seq,self.last_ms=sequence,timestamp_ms
             self.frame_lock.notify()
         return {"accepted":True,"sequence":sequence}
+
+    def detections(self):
+        with self.frame_lock:
+            return dict(self.latest_detection) if self.latest_detection is not None else None
+
+    def _publish_detections(self, sequence, timestamp, boxes):
+        with self.frame_lock:
+            self.latest_detection = {"sequence":sequence,"timestamp_ms":timestamp,"boxes":boxes}
 
     def _load_detector(self):
         if self.detector is not None:
@@ -181,6 +190,7 @@ class FramePipeline:
                 frame=cv2.imdecode(np.frombuffer(jpeg,dtype=np.uint8),cv2.IMREAD_COLOR)
                 if frame is None:
                     self.dropped+=1
+                    self._publish_detections(sequence,timestamp,[])
                     self._event({"kind":"skip","window_seq":window,"reason":"invalid_frame"})
                     continue
                 try:
@@ -188,6 +198,7 @@ class FramePipeline:
                                           device=device,verbose=False)[0]
                     boxes=result.boxes
                     if boxes.id is None:
+                        self._publish_detections(sequence,timestamp,[])
                         self._record_track_frame(timestamp,[])
                         continue
                     ids=boxes.id.int().cpu().tolist()
@@ -197,6 +208,7 @@ class FramePipeline:
                                  for left,top,right,bottom in coords]
                     detections=[]
                     track_samples=[]
+                    preview_boxes=[]
                     for detection_index,(raw_id,(left,top,right,bottom)) in enumerate(zip(ids,clean_boxes)):
                         left,top=max(0,left),max(0,top); right,bottom=min(width,right),min(height,bottom)
                         if right<=left or bottom<=top:
@@ -204,6 +216,7 @@ class FramePipeline:
                         track_key=int(raw_id)
                         first_seen=active.setdefault(track_key,timestamp)
                         track_id=self.track_ids.for_tracker_id(track_key)
+                        preview_boxes.append({"track_id":track_id,"bbox":[round(left/width,6),round(top/height,6),round(right/width,6),round(bottom/height,6)]})
                         track_samples.append([timestamp,track_key,
                             max(0,min(65535,round(left*65535/width))),
                             max(0,min(65535,round(top*65535/height))),
@@ -220,6 +233,7 @@ class FramePipeline:
                             overlap_detected=has_other_person_overlap((left,top,right,bottom),other_boxes)
                             detections.append((track_id,first_seen,left,top,right,bottom,crop,overlap_detected))
                     self._record_track_frame(timestamp,track_samples)
+                    self._publish_detections(sequence,timestamp,preview_boxes)
                     elapsed=max(0,timestamp-budget_mark_ms)
                     tokens=min(float(self.candidate_burst),tokens+elapsed*self.candidate_rate/1000.0)
                     budget_mark_ms=timestamp
@@ -263,6 +277,7 @@ class FramePipeline:
                                 self.inflight_tracks.discard(track_id)
                                 self.last_admitted.pop(track_id,None)
                 except Exception as exc:
+                    self._publish_detections(sequence,timestamp,[])
                     self._event({"kind":"skip","window_seq":window,"reason":"detector_error"})
             if previous_window>=0:
                 self._event({"kind":"close","window_seq":previous_window,"partial":True,"end_ms":max(0,self.last_ms+1),"reason":"session_stopped"})

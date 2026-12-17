@@ -98,7 +98,17 @@
       <section id="live-panel" class="live-panel" aria-labelledby="live-title" hidden>
         <div class="live-header"><div><h2 id="live-title">Thu trực tiếp</h2><p id="live-status" role="status">Chưa kết nối camera.</p></div>
           <span id="live-coverage" class="live-coverage">Chưa có phiên</span></div>
-        <video id="camera-preview" class="camera-preview" muted playsinline hidden aria-label="Xem trước camera trực tiếp"></video>
+        <div id="camera-stage" class="camera-stage" hidden>
+          <video id="camera-preview" class="camera-preview" muted playsinline aria-label="Xem trước camera trực tiếp"></video>
+          <canvas id="camera-boxes" class="camera-boxes" aria-hidden="true"></canvas>
+        </div>
+        <form id="live-preview-query-form" class="live-preview-query">
+          <label for="live-preview-query">Tô sáng người khớp mô tả</label>
+          <div><input id="live-preview-query" maxlength="600" placeholder="Ví dụ: người mặc áo đỏ và đeo ba lô"><button type="submit" class="secondary">Áp dụng</button></div>
+          <p id="live-query-features" class="muted">Đặc điểm truy vấn: chưa phân tích.</p>
+          <p id="live-preview-query-status" class="muted" role="status">Khung trắng: người được phát hiện. Nhập mô tả để tô sáng khớp tạm thời bằng khung xanh lá.</p>
+          <div id="live-person-features" class="live-person-features" aria-label="Đặc điểm theo người đang hiện trong camera"></div>
+        </form>
         <div class="live-controls">
           <label>Khu vực<input id="live-area" maxlength="100" placeholder="Ví dụ: Tầng 1"></label>
           <label>Mã camera<input id="live-camera" maxlength="100" placeholder="Ví dụ: CAM-01"></label>

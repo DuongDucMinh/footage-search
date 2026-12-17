@@ -103,6 +103,23 @@ def test_candidate_retry_reuses_stable_evidence_id_after_lost_ack():
     assert any("/windows/0/close" in path for _, path, _ in remote.events)
 
 
+def test_latest_detection_exposes_person_box_with_same_track_identity():
+    remote = RetryRemote()
+    pipeline = FramePipeline("preview-session", remote, detector=SyntheticDetector())
+    pipeline.submit(0, 333, synthetic_jpeg())
+    deadline = time.monotonic() + 2
+    while pipeline.detections() is None and time.monotonic() < deadline:
+        time.sleep(0.005)
+    latest = pipeline.detections()
+    result = pipeline.stop(timeout=3)
+
+    assert result["detector_error"] is None
+    assert latest["sequence"] == 0
+    assert latest["timestamp_ms"] == 333
+    assert latest["boxes"] == [{"track_id": pipeline.track_ids.for_tracker_id(7),
+                                "bbox": [0.0625, 0.078125, 0.6875, 0.859375]}]
+
+
 def test_latest_frame_slot_bounds_backlog_without_losing_newest_sample():
     remote = RetryRemote()
     entered, release = Event(), Event()

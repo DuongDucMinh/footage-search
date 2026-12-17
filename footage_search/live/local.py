@@ -494,6 +494,15 @@ def register_local_routes(app, root: Path, remote: LiveRemote, *, capture=None,
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
 
+    @app.get("/api/live/sessions/{session_id}/detections/latest")
+    def latest_detections(session_id: str):
+        pipeline=app.state.live_pipelines.get(session_id)
+        if pipeline is None:
+            raise HTTPException(404,"Không tìm thấy pipeline phiên.")
+        if getattr(pipeline,"error",None):
+            raise HTTPException(503,"Detector local failed; upload mode remains available.")
+        return pipeline.detections() or {"sequence":-1,"timestamp_ms":0,"boxes":[]}
+
     @app.get("/api/live/sessions/{session_id}")
     def status(session_id:str):
         try:
