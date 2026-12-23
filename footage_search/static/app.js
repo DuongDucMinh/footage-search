@@ -17,6 +17,7 @@ let catalogItems = [];
 let cameraSources = new Map();
 let libraryFingerprint = null;
 let libraryRequest = 0;
+let libraryLoading = false;
 let activeSearch = 0;
 let pendingSearch = null;
 let searchedFields = null;
@@ -31,6 +32,7 @@ let playbackOffset = 0;
 let liveSegmentStartMs = 0;
 let frameRequest = null;
 let liveSession = null;
+let liveSearchState = null;
 let liveStream = null;
 let liveRecorder = null;
 let liveStartedAt = 0;
@@ -44,11 +46,27 @@ let liveFinalizePending = false;
 let liveStopping = false;
 let livePollTimer = null;
 let liveFrameTimer = null;
+let liveFrameCallback = null;
 let sourceTypes = ["upload", "live"];
 let libraryAvailability = {upload:{available:true},live:{available:false,configured:false}};
 let timelineReturnFocus = null;
 let timelineRequest = 0;
 let timelineStatusBase = "";
+const searchRegion = createSearchRegion(key => {
+  const item = catalogItems.find(row => row.source_key === key);
+  if (item) {
+    selectLibrarySource(item, "upload");
+  } else {
+    area.value = camera.value = clip.value = "";
+    fillFilters();
+    markChanged();
+  }
+}, markChanged);
+
+function resetSearchRegion() {
+  searchRegion.clear();
+  markChanged();
+}
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -78,7 +96,9 @@ async function api(path, options) {
     const message = typeof detail === "string" ? detail : detail && typeof detail === "object"
       ? detail.message || detail.error || detail.reason || detail.code
       : null;
-    throw new Error(message || `Yêu cầu chưa hoàn tất (HTTP ${response.status}). Kiểm tra kết nối rồi thử lại.`);
+    const error = new Error(message || `Yêu cầu chưa hoàn tất (HTTP ${response.status}). Kiểm tra kết nối rồi thử lại.`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -201,14 +221,65 @@ function fillSuggestions() {
   cameraNameHint();
 }
 
-function showPage() {
-  const library = location.hash === "#kho-video";
-  get("library-page").hidden = !library;
-  get("search-page").hidden = library;
-  get(library ? "nav-library" : "nav-search").setAttribute("aria-current", "page");
-  get(library ? "nav-search" : "nav-library").removeAttribute("aria-current");
-  if (library) refreshLibrary();
+const landingPage = get("landing-page");
+let exampleRequested = false;
+
+function openShirtExample() {
+  exampleRequested = true;
+  location.hash = "#tra-cuu";
+}
+
+async function prepareExample() {
+  resetSearchRegion();
+  query.value = "Người mặc áo trắng";
+  for (const side of ["from", "to"]) {
+    get("search-" + side + "-date").value = "";
+    get("search-" + side + "-time").value = "";
+    clearTimeError(side);
+  }
+  get("source-upload").checked = true;
+  get("source-live").checked = false;
+  area.value = camera.value = clip.value = "";
   updateSourceSelection();
+  fillFilters();
+  get("roi-panel").open = true;
+  query.focus({preventScroll: true});
+  const original = JSON.stringify(fields());
+  await refreshLibrary();
+  // A slow catalog must not undo edits the operator has already made.
+  if (location.hash !== "#tra-cuu" || original !== JSON.stringify(fields())) return;
+  const samples = catalogItems.filter(item => item.source_type === "upload" &&
+    item.label === "MOT17-04.mp4" && item.camera === "M004" && item.published_run && item.has_tracking);
+  if (samples.length === 1) selectLibrarySource(samples[0], "upload");
+}
+
+function showPage(event) {
+  const fromHome = !landingPage.hidden;
+  const home = (!location.hash || location.hash === "#gioi-thieu") && landingPage.hasChildNodes();
+  const library = location.hash === "#kho-video";
+  const search = !home && !library;
+  const example = search && exampleRequested;
+  exampleRequested = false;
+  if (!search && dialog.open) dialog.close();
+  if (!library && get("timeline-dialog").open) get("timeline-dialog").close();
+  landingPage.hidden = !home;
+  get("workspace").hidden = home;
+  document.querySelector(".sidebar").hidden = home;
+  document.querySelector(".skip-link").hidden = home;
+  get("library-page").hidden = !library;
+  get("search-page").hidden = !search;
+  get("nav-library").removeAttribute("aria-current");
+  get("nav-search").removeAttribute("aria-current");
+  if (!home) get(library ? "nav-library" : "nav-search").setAttribute("aria-current", "page");
+  document.title = home ? "Tra cứu video theo mô tả" : library ? "Kho video" : "Tra cứu video";
+  if (event) {
+    window.scrollTo(0, 0);
+    (home ? landingPage : get("workspace")).focus({preventScroll: true});
+  }
+  if (home) return;
+  updateSourceSelection();
+  if (example) prepareExample();
+  else if (library || libraryFingerprint === null || fromHome || liveRecorder?.state === "recording") refreshLibrary();
 }
 
 function setLibraryPanel(panel) {
@@ -230,17 +301,51 @@ function updateSourceSelection() {
   get("search-filters").hidden = false;
   const sessionLocked = (!!liveRecorder && liveRecorder.state === "recording") || liveFinalizePending;
   get("live-session-select").disabled = sessionLocked;
-  const liveState = get("search-live-status");
   const recording = liveRecorder?.state === "recording";
-  liveState.hidden = !recording;
-  liveState.textContent = recording ? "Đang thu camera ở Kho video · dữ liệu mới không tự thêm vào kết quả đã tìm. " : "";
-  if (recording) {
-    const link = element("a", "Mở Kho video để dừng");
-    link.href = "#kho-video";
-    liveState.append(link);
-  }
+  if (get("landing-recording")) get("landing-recording").hidden = !recording;
+  renderSearchLivePreview();
   markChanged();
 }
+
+function renderSearchLivePreview() {
+  const recording = liveRecorder?.state === "recording" &&
+    liveStream?.getVideoTracks().some(track => track.readyState === "live");
+  const show = recording && !get("search-page").hidden;
+  get("search-live-preview").hidden = !show;
+  // The recorder and frame sampler already reference this video. Move it so
+  // frame callbacks can run on the visible preview and keep the same timebase.
+  const video = get("camera-preview");
+  const host = get(show ? "search-live-video" : "library-live-video");
+  if (video.parentElement !== host) {
+    host.append(video);
+    if (recording && video.paused) void video.play().catch(() => {});
+  }
+  if (!show) return;
+  const state = liveSearchState;
+  const name = "Đang thu · " + (state?.camera || get("live-camera").value || "Camera");
+  const status = state?.unavailable ? "Chưa cập nhật được trạng thái tra cứu."
+    : state?.published > 0 ? "Có thể tra cứu đến " + offsetTime(state.published) + " trong phiên."
+      : "Đang xử lý dữ liệu đầu tiên để tra cứu.";
+  if (get("search-live-title").textContent !== name) get("search-live-title").textContent = name;
+  if (get("search-live-status").textContent !== status) get("search-live-status").textContent = status;
+}
+
+get("search-live-select").addEventListener("click", async () => {
+  const id = liveSession?.session_id;
+  if (!id || liveRecorder?.state !== "recording") return;
+  const key = "live:" + id;
+  const find = () => catalogItems.find(item => item.source_key === key);
+  if (!find()) await refreshLibrary();
+  if (liveSession?.session_id !== id || liveRecorder?.state !== "recording" || get("search-page").hidden) return;
+  const item = find();
+  if (!item) {
+    notice("result-notice", "Phiên đang thu chưa xuất hiện trong kho. Hãy thử chọn lại sau khi trạng thái camera cập nhật.");
+    return;
+  }
+  resetSearchRegion();
+  selectLibrarySource(item, "live");
+  query.focus();
+});
 
 function setLiveStatus(text, coverage) {
   get("live-status").textContent = text;
@@ -322,13 +427,20 @@ async function drainLiveChunks() {
 
 async function refreshLiveStatus() {
   if (!liveSession) return;
+  const id = liveSession.session_id;
   try {
-    const state = await api(`/api/live/sessions/${encodeURIComponent(liveSession.session_id)}`, {cache:"no-store"});
+    const state = await api(`/api/live/sessions/${encodeURIComponent(id)}`, {cache:"no-store"});
+    if (liveSession?.session_id !== id) return;
     const recorded = state.capture?.recorded_until_ms ?? 0;
     const published = state.cloud?.published_through_ms ?? state.cloud?.published_until_ms ?? 0;
     const uploaded = state.cloud?.uploaded_until_ms ?? 0;
+    liveSearchState = {camera: state.camera, published};
+    renderSearchLivePreview();
     const running = ["recording", "running"].includes(state.status);
-    setLiveStatus(`${running ? "Đang thu" : "Đã dừng thu"} · ${offsetTime(recorded)} đã ghi`, `Sẵn sàng đến ${offsetTime(published)} · Đã tải ${offsetTime(uploaded)}`);
+    const stats = state.stats;
+    const captions = stats ? ` · Mô tả xong ${stats.completed ?? 0}, đang chờ ${stats.pending ?? 0}, đã bỏ qua ${stats.skipped ?? 0}` : "";
+    setLiveStatus(`${running ? "Đang thu" : "Đã dừng thu"} · ${offsetTime(recorded)} đã ghi`,
+      `Sẵn sàng đến ${offsetTime(published)} · Đã tải ${offsetTime(uploaded)}${captions}`);
     const cameraActive = liveRecorder?.state === "recording" &&
       liveStream?.getVideoTracks().some(track => track.readyState === "live");
     if (state.shutdown_requested === true && cameraActive && !liveStopping) {
@@ -336,6 +448,9 @@ async function refreshLiveStatus() {
       void stopLiveCapture();
     }
   } catch {
+    if (liveSession?.session_id !== id) return;
+    liveSearchState = {unavailable: true};
+    renderSearchLivePreview();
     notice("live-error", "Không cập nhật được trạng thái phiên. Kiểm tra kết nối mạng/local live proxy; video đã nhận vẫn được giữ. Có thể tiếp tục tra các nguồn upload.");
   }
 }
@@ -384,6 +499,7 @@ async function startLiveCapture() {
     const created = await api("/api/live/sessions", {method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({area:get("live-area").value.trim(),camera:get("live-camera").value.trim(),recorded_at:localTimestamp(),video_mime_type:mime,chunk_duration_ms:2000})});
     liveSession = created;
+    liveSearchState = null;
     get("live-session-select").replaceChildren(new Option(`${get("live-camera").value.trim()} · phiên hiện tại`, created.session_id));
     get("live-session-select").disabled = false;
     liveStartedAt = performance.now();
@@ -422,14 +538,21 @@ async function startLiveCapture() {
       }, "image/jpeg", .72);
     };
     liveFrameTimer = setInterval(() => {
-      if (!liveSession || liveFrameInFlight || preview.readyState < 2 || !preview.videoWidth) return;
+      if (liveSession?.session_id !== created.session_id || liveFrameInFlight ||
+          preview.readyState < 2 || !preview.videoWidth || liveFrameCallback !== null) return;
       if (preview.requestVideoFrameCallback) {
-        preview.requestVideoFrameCallback((_,metadata)=>captureFrame(Math.max(0,Math.round(metadata.mediaTime*1000-liveFrameOriginMs))));
+        liveFrameCallback = preview.requestVideoFrameCallback((_, metadata) => {
+          liveFrameCallback = null;
+          if (liveRecorder?.state === "recording" && liveSession?.session_id === created.session_id) {
+            captureFrame(Math.max(0, Math.round(metadata.mediaTime * 1000 - liveFrameOriginMs)));
+          }
+        });
       } else captureFrame(Math.max(0,Math.round(performance.now()-liveStartedAt)));
     }, created.sample_interval_ms || 200);
     refreshLiveStatus();
     updateSourceSelection();
     refreshLiveSessions();
+    void refreshLibrary();
   } catch (error) {
     stopLocalStream();
     setLiveStatus("Camera chưa được kết nối.", "Chưa có phiên");
@@ -446,6 +569,8 @@ async function stopLiveCapture() {
   get("camera-stop").disabled = true;
   if (livePollTimer) clearInterval(livePollTimer);
   if (liveFrameTimer) clearInterval(liveFrameTimer);
+  if (liveFrameCallback !== null) get("camera-preview").cancelVideoFrameCallback?.(liveFrameCallback);
+  liveFrameCallback = null;
   livePollTimer = null;
   liveFrameTimer = null;
   if (liveRecorder?.state === "recording") await new Promise(resolve => {
@@ -497,6 +622,7 @@ get("retry-live-uploads").addEventListener("click", async event=>{
 
 document.querySelectorAll("#source-upload,#source-live").forEach(input => input.addEventListener("change", () => {
   ++activeSearch;
+  if (pendingSearch) get("result-status").textContent = "Đã đổi nguồn video. Gửi lại yêu cầu để tìm trên nguồn mới.";
   pendingSearch = null;
   get("cards").removeAttribute("aria-busy");
   updateSourceSelection();
@@ -585,8 +711,6 @@ window.addEventListener("beforeunload",event=>{
     event.returnValue="";
   }
 });
-refreshLiveSessions();
-
 function showUpload() {
   fillSuggestions();
   setLibraryPanel("upload");
@@ -794,12 +918,15 @@ function liveLibraryRow(item) {
   watch.addEventListener("click", () => openLiveTimeline(item.session_id, item.label || item.camera || "phiên camera", watch));
   actions.append(watch, search, deleteLibraryButton(item, "live", ["recording", "finalizing"].includes(item.status) || currentSession || (liveFinalizePending && liveSession?.session_id === item.session_id)));
   state.append(actions);
-  row.append(thumbnail(item.preview_url, "Phiên camera", "library-thumb"), info, state);
+  const preview = thumbnail(item.preview_url, "Chưa có ảnh xem trước", "library-thumb");
+  if (!item.preview_url && libraryAvailability.live.available) window.liveThumbnails?.attach(item, preview);
+  row.append(preview, info, state);
   makeLibraryCardPlayable(row, item.label || item.camera || "phiên camera", focus => openLiveTimeline(item.session_id, item.label || item.camera || "phiên camera", focus));
   return row;
 }
 
 function renderLibrary() {
+  window.liveThumbnails?.sync(catalogItems, libraryAvailability.live.available);
   const filter = get("library-source-filter").value;
   const visible = catalogItems.filter(item => filter === "all" || item.source_type === filter);
   if (!visible.length) {
@@ -813,6 +940,7 @@ get("library-source-filter").addEventListener("change", renderLibrary);
 
 async function refreshLibrary() {
   const request = ++libraryRequest;
+  libraryLoading = true;
   try {
     const [catalogResult, clipsResult] = await Promise.allSettled([
       api("/api/library", {cache:"no-store"}), api("/api/clips", {cache:"no-store"}),
@@ -855,6 +983,8 @@ async function refreshLibrary() {
     markChanged();
   } catch {
     if (request === libraryRequest) notice("library-status", "Không tải được kho video.");
+  } finally {
+    if (request === libraryRequest) libraryLoading = false;
   }
 }
 
@@ -863,7 +993,7 @@ function fields() {
   return {
     query: query.value.trim(), area: area.value || selectedCamera?.area || null, camera: selectedCamera?.camera || null,
     clip_id: null, source_types: sourceTypes.slice(), source_keys: clip.value ? [clip.value] : null,
-    interpret: true,
+    interpret: true, roi: searchRegion.value(),
     fromDate: get("search-from-date").value, fromTime: get("search-from-time").value,
     toDate: get("search-to-date").value, toTime: get("search-to-time").value,
     zone: timeZone.value,
@@ -871,8 +1001,11 @@ function fields() {
 }
 
 function markChanged() {
+  searchRegion.sync(catalogItems, clip.value, sourceTypes);
   const current = JSON.stringify(fields());
-  get("pending-filters").hidden = searchedFields === null || current === searchedFields;
+  const changed = searchedFields !== null && current !== searchedFields;
+  get("pending-filters").hidden = !changed && !(pendingSearch && searchedFields);
+  if (get("relax-region")) get("relax-region").disabled = changed || !!pendingSearch;
   const pending = current === pendingSearch;
   const button = get("search-button");
   button.disabled = !sourceTypes.length || !catalogItems.some(item => sourceTypes.includes(item.source_type)) || !query.value.trim() || !!pending;
@@ -970,6 +1103,7 @@ function localTimestamp(now = new Date()) {
 const searchStages = {
   scope: "Đang xác định phạm vi",
   parse: "Đang đọc yêu cầu",
+  live: "Đang đối chiếu bằng chứng camera",
   retrieve: "Đang tìm mốc ứng viên",
   verify: "Đang xác minh bằng chứng",
   rank: "Đang xếp kết quả",
@@ -981,7 +1115,7 @@ async function pollSearchProgress(id, request) {
     if (request !== activeSearch || !pendingSearch) return;
     if (state) {
       get("search-progress").value = state.percent;
-      get("result-status").textContent = `${searchStages[state.stage]} · ${state.percent}%`;
+      get("result-status").textContent = `${searchStages[state.stage] || "Đang tìm"}${state.camera ? " " + state.camera : ""} · ${state.percent}%`;
     }
   } catch {
     // The search request still returns the result or reports its own error.
@@ -1000,7 +1134,7 @@ async function runSearch(filters, bounds) {
   pendingSearch = requestedFields;
   submittedSearch = filters;
   notice("result-notice", "");
-  notice("interpreted-request", "");
+  dismissEvidence();
   const progressId = crypto.randomUUID();
   const progress = get("search-progress");
   get("result-status").textContent = "Đang xác định phạm vi · 0%";
@@ -1009,21 +1143,27 @@ async function runSearch(filters, bounds) {
   get("cards").setAttribute("aria-busy", "true");
   markChanged();
   try {
-  const {query, area, camera, clip_id, source_types, source_keys, interpret} = filters;
+    const {query, area, camera, clip_id, source_types, source_keys, interpret, roi} = filters;
     const response = api("/api/search", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({query, area, camera, clip_id, source_types, ...(source_keys ? {source_keys} : {}), interpret, ...bounds, local_time: localTimestamp(), progress_id: progressId}),
+      body: JSON.stringify({query, area, camera, clip_id, source_types, ...(source_keys ? {source_keys} : {}),
+        ...(roi ? {roi} : {}), interpret, ...bounds, local_time: localTimestamp(), progress_id: progressId}),
     });
     pollSearchProgress(progressId, request);
     const data = await response;
     if (request !== activeSearch) return;
+    if (roi && (!data.scope?.roi || !data.coverage?.roi)) {
+      throw new Error("Máy chủ chưa hỗ trợ khoanh vùng. Hãy cập nhật máy chủ rồi thử lại.");
+    }
     if (data.results) data.results = data.results.map(row => {
       const source = catalogItems.find(item => item.source_key === row.source_key) || {};
       const live = row.source_type === "live" || String(row.source_key || "").startsWith("live:");
       const conditions = (row.conditions || []).map((item,index)=>({...item,
         label:item.label || item.criterion || `Đặc điểm ${index+1}`, reason:item.reason || item.evidence}));
-      return {...row, conditions, live, session_id:row.session_id || (live ? row.source_key?.slice(5) : null),
+      return {...row, conditions, live, roi: data.scope?.roi,
+        duration_ms: !live && source.published_run === row.run_id ? source.duration_ms : null,
+        session_id:row.session_id || (live ? row.source_key?.slice(5) : null),
         area:row.area || source.area || "", camera:row.camera || source.camera || "",
         clip_label:row.clip_label || row.label || source.label || (live ? "Phiên trực tiếp" : "Clip video"),
         clip_id:row.clip_id || source.clip_id || null,
@@ -1034,16 +1174,24 @@ async function runSearch(filters, bounds) {
     progress.value = 100;
     searchedFields = requestedFields;
     renderResults(data);
-    const status = get("result-status");
-    status.textContent = "Hoàn tất 100% · " + status.textContent;
+    if (requestedFields === JSON.stringify(fields()) && !get("search-page").hidden) {
+      get("results").scrollIntoView({block: "start"});
+    }
+    progress.hidden = true;
   } catch (error) {
     if (request !== activeSearch) return;
     progress.hidden = true;
     get("result-status").textContent = "Tra cứu chưa hoàn tất";
+    if (roi && error.status === 409) {
+      notice("result-notice", error.message);
+      await refreshLibrary();
+      if (request === activeSearch && !get("search-page").hidden) get("roi-panel").open = true;
+      return;
+    }
     const retry = element("button", "Thử tìm lại", "secondary");
     retry.type = "button";
-    retry.addEventListener("click", () => runSearch(filters, bounds));
-    get("result-notice").replaceChildren("Tra cứu chưa hoàn tất. Kiểm tra kết nối/mạng rồi thử lại. Chi tiết: " + error.message + " ", retry);
+    retry.addEventListener("click", () => get("search-form").requestSubmit());
+    get("result-notice").replaceChildren(error.message + " ", retry);
     get("result-notice").hidden = false;
   } finally {
     if (request === activeSearch) {
@@ -1072,8 +1220,10 @@ function card(result) {
   const thumb = thumbnail(result.thumbnail_url, "Chưa có ảnh bằng chứng", "thumb");
   thumb.append(element("span", offsetTime(result.offset_ms), "frame-time"));
   const body = element("span", undefined, "card-body");
-  const score = element("span", Math.round(result.matched_count / result.condition_count * 100) + "% ", "score");
-  score.append(element("small", "· " + result.matched_count + "/" + result.condition_count + " khớp"));
+  const needsReview = !result.matched_count && result.conditions.some(condition => condition.possible);
+  const score = element("span", needsReview ? "Cần kiểm tra ảnh" :
+    Math.round(result.matched_count / result.condition_count * 100) + "% ", "score");
+  if (!needsReview) score.append(element("small", "· " + result.matched_count + "/" + result.condition_count + " khớp"));
   const meta = element("span", undefined, "card-meta");
   meta.append(element("span", result.area + " · " + result.camera, "source"),
     element("span", result.live ? "Video thu trực tiếp" : "Video đã nạp", "source-badge"), score);
@@ -1084,7 +1234,8 @@ function card(result) {
     const line = element("span", undefined, "reason-group");
     line.dataset.status = status;
     line.append(element("strong", label + " · "),
-      relevant.slice(0, 3).map(condition => condition.label).join(", "),
+      relevant.slice(0, 3).map(condition => condition.possible ?
+        condition.label + " (áo nhìn gần đen)" : condition.label).join(", "),
       relevant.length > 3 ? " +" + (relevant.length - 3) : "");
     body.append(line);
   }
@@ -1100,67 +1251,271 @@ function displayRecordingTime(value) {
   return day + "/" + month + "/" + year + " " + clock + " (UTC" + (offset === "Z" ? "+00:00" : offset) + ")";
 }
 
+function durationLabel(value) {
+  return value >= 1000 ? (value / 1000).toLocaleString("vi-VN", {maximumFractionDigits: 2}) + " giây"
+    : value.toLocaleString("vi-VN") + " ms";
+}
+
+function renderMethod(data, sources, versions) {
+  const coverage = data.coverage || {};
+  const searched = coverage.searched ?? coverage.available;
+  const selected = coverage.selected ?? coverage.total;
+  get("method-coverage").textContent = Number.isFinite(searched) && Number.isFinite(selected)
+    ? searched + "/" + selected + " nguồn" : "";
+  get("method-process").open = false;
+  const details = get("method-details");
+  details.replaceChildren();
+
+  function branch(label, source, metrics, extra) {
+    const section = element("section", undefined, "method-branch");
+    const heading = element("h3", label);
+    if (source?.selected) heading.append(element("span", source.searched + "/" + source.selected + " đã tra"));
+    section.append(heading);
+    const flow = element("ol", undefined, "method-flow");
+    for (const [value, name] of metrics) {
+      if (!Number.isFinite(value)) continue;
+      const step = element("li");
+      step.append(element("strong", value.toLocaleString("vi-VN")), element("span", name));
+      flow.append(step);
+    }
+    if (flow.childElementCount) section.append(flow);
+    if (extra.length) section.append(element("p", extra.join(" · ")));
+    details.append(section);
+  }
+
+  // The trace belongs only to the archive. Live counts are per searched session.
+  const counts = data.trace?.counts || {};
+  const roi = coverage.roi;
+  const archive = data.source_coverage?.upload;
+  if (data.trace || archive?.selected) {
+    const methods = {bm25: "BM25", dense: "Ngữ nghĩa", hybrid: "BM25 và ngữ nghĩa", exhaustive: "Duyệt toàn bộ"};
+    const extra = [];
+    if (roi) extra.push(roi.outside + " ngoài vùng", roi.unknown + " thiếu tọa độ");
+    const method = methods[data.trace?.settings?.method];
+    if (method) extra.push("Cách tìm · " + method);
+    branch("Video đã nạp", archive, [
+      [roi?.total ?? counts.observations_scoped, "Mốc có mô tả"], [roi?.inside, "Trong vùng"],
+      [counts.shortlist, "Mốc để đối chiếu"], [counts.result_tracks, "Thẻ kết quả"],
+    ], extra);
+  }
+  const live = data.source_coverage?.live;
+  if (live && (live.selected || live.available === false || !archive?.selected)) {
+    const summaries = Object.entries(data.source_coverage).filter(([key, item]) =>
+      key.startsWith("live:") && item.searched).map(([, item]) => item.counts);
+    const sum = key => summaries.length && summaries.every(row => Number.isFinite(row?.[key]))
+      ? summaries.reduce((total, row) => total + row[key], 0) : undefined;
+    const extra = [];
+    if (live.available === false) extra.push(live.selected ? "Chưa đủ dữ liệu" : "Chưa kết nối được nguồn");
+    else if (!live.selected) extra.push("Không có phiên phù hợp");
+    const calls = sum("garment_image_calls");
+    if (Number.isFinite(calls)) extra.push(calls + " lượt AI kiểm tra lại trang phục trên ảnh");
+    branch("Video thu từ camera", live, [
+      [sum("observations_scoped"), "Mốc có mô tả"], [sum("shortlist"), "Mốc để đối chiếu"],
+      [live.searched ? (data.results || []).filter(row => row.live).length : undefined, "Thẻ kết quả"],
+    ], extra);
+  }
+  if (roi && !roi.inside) {
+    details.append(element("p", "Không có mốc xác định được vị trí trong vùng."));
+  } else if (coverage.searched) {
+    details.append(element("p", "Một người có thể có mô tả ở nhiều mốc. Hệ thống chọn các mốc để đối chiếu với yêu cầu, rồi giữ mốc phù hợp nhất cho mỗi lượt theo dõi."));
+  } else if (!data.criteria?.length) {
+    details.append(element("p", "Chưa có nguồn phù hợp để tách và kiểm tra đặc điểm."));
+  }
+
+  function timings(title, values, labels, note) {
+    const rows = Object.entries(labels).filter(([key]) => Number.isFinite(values[key]));
+    if (!rows.length) return;
+    const total = rows.reduce((sum, [key]) => sum + values[key], 0);
+    const section = element("section", undefined, "method-times");
+    section.append(element("h3", title));
+    for (const [key, label] of rows) {
+      const row = element("div", undefined, "timing-row");
+      const bar = element("span", undefined, "timing-bar");
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.setProperty("--share", (total ? 100 * values[key] / total : 0) + "%");
+      row.append(element("span", label), bar, element("strong", durationLabel(values[key])));
+      section.append(row);
+    }
+    if (note) section.append(element("p", note));
+    details.append(section);
+  }
+  const totals = data.timings_ms || {};
+  timings("Thời gian tra cứu", totals, {scope: "Chọn nguồn", parse: "Đọc yêu cầu",
+    upload: "Tìm trong video đã nạp", live: "Tìm trong video thu từ camera"},
+    Number.isFinite(totals.live) ? "Thời gian tìm trong video thu từ camera gồm cả thời gian chờ máy chủ camera trả kết quả cho truy vấn này." : "");
+  if (!Number.isFinite(totals.upload)) {
+    timings("Thời gian trên video đã nạp", data.trace?.stages_ms || {},
+      {scope: "Lọc", bm25: "BM25", dense: "Vector", fusion: "Kết hợp", verify: "Xác minh", rank_results: "Xếp hạng"});
+  }
+  if (sources.length > 1 || versions.length) {
+    const list = element("section", undefined, "method-sources");
+    list.append(element("h3", "Nguồn đã chọn"));
+    // Keep the cutoff with its own session, even when several share a camera.
+    const byKey = new Map(sources.map(source => [source.source_key || source.clip_id, source]));
+    for (const [key] of versions) if (!byKey.has(key)) byKey.set(key, {});
+    for (const [key, source] of byKey) {
+      const item = catalogItems.find(row => row.source_key === key);
+      const cameraName = item ? cameraLabel(item) : source.camera;
+      const label = item?.label || source.clip_id || key;
+      const name = [source.area || item?.area, cameraName].filter(Boolean);
+      if (label !== "Live " + (source.camera || item?.camera) || !name.length) name.push(label);
+      const value = data.as_of_versions?.[key];
+      const sourceStatus = data.source_coverage?.[key];
+      const time = value?.as_of_ms ?? sourceStatus?.as_of_ms;
+      const row = element("p");
+      row.append(element("strong", name.join(" · ")));
+      if (sourceStatus?.available === false) {
+        row.append(element("span", "Chưa tra cứu được"));
+      } else if (Number.isFinite(time)) {
+        row.append(element("span", "Dữ liệu dùng để tìm đến " + offsetTime(time)));
+      }
+      list.append(row);
+    }
+    details.append(list);
+  }
+  get("result-method").hidden = false;
+}
+
+function renderCards(results) {
+  dismissEvidence();
+  const group = get("result-filters");
+  const cards = get("cards");
+  const timeline = get("result-timeline");
+  timeline.open = false;
+  function display(rows) {
+    cards.replaceChildren(...rows.map(card));
+    timeline.hidden = !rows.length || !window.renderResultTimeline;
+    window.renderResultTimeline?.(get("result-timeline-body"), rows, index => cards.children[index]?.click());
+  }
+  const complete = row => row.condition_count > 0 && row.matched_count === row.condition_count;
+  const full = results.filter(complete);
+  const partial = results.filter(row => !complete(row));
+  group.hidden = !partial.length;
+  group.replaceChildren();
+  const buttons = [["Tất cả", results], ["Khớp đủ", full], ["Cần kiểm tra", partial]];
+  for (const [label, rows] of buttons) {
+    const control = element("button", label + " · " + rows.length);
+    control.type = "button";
+    control.disabled = !rows.length;
+    control.setAttribute("aria-pressed", String(rows === results));
+    control.addEventListener("click", () => {
+      if (control.getAttribute("aria-pressed") === "true") return;
+      dismissEvidence();
+      for (const item of group.children) item.setAttribute("aria-pressed", String(item === control));
+      display(rows);
+    });
+    group.append(control);
+  }
+  display(results);
+}
+
 function renderResults(data) {
   const coverage = data.coverage || {};
   const results = data.results || [];
   const unknown = data.unknown;
   const scope = data.scope || {};
-  const scopedCamera = catalogItems.find(item => item.camera === scope.camera && item.area === scope.area);
-  const interpreted = [scope.area || "Tất cả khu vực", scopedCamera ? cameraLabel(scopedCamera) : scope.camera || "Tất cả camera"];
-  if (scope.sources?.length) {
-    const cameras = new Map();
-    for (const source of scope.sources) {
-      const key = JSON.stringify([source.area, source.camera]);
-      const item = catalogItems.find(clip => clip.clip_id === source.clip_id || clip.source_key === source.source_key);
-      if (!cameras.has(key)) cameras.set(key, {source, item, labels: []});
-      cameras.get(key).labels.push(item?.label || source.clip_id);
-    }
-    interpreted.splice(0, 2, [...cameras.values()].map(({source, item, labels}) => {
-      const total = catalogItems.filter(clip => clip.area === source.area && clip.camera === source.camera).length;
-      const caption = source.area + " · " + (item ? cameraLabel(item) : source.camera);
-      return labels.length < total ? caption + " (" + labels.join(", ") + ")" : caption;
-    }).join(" / "));
+  const interpreted = [];
+  const sourceNames = [];
+  // scope.sources can also include uploads outside the area/camera filters.
+  // Use the submitted values, never controls edited while the search ran.
+  const sources = (scope.sources || []).filter(source =>
+    (!submittedSearch.area || source.area === submittedSearch.area) &&
+    (!submittedSearch.camera || source.camera === submittedSearch.camera));
+  const cameras = new Map();
+  for (const source of sources) {
+    const key = JSON.stringify([source.area, source.camera]);
+    const item = catalogItems.find(clip => source.source_key
+      ? clip.source_key === source.source_key : clip.clip_id === source.clip_id);
+    if (!cameras.has(key)) cameras.set(key, {source, item});
   }
-  if (scope.source_key || scope.clip_id) interpreted.push("Video " + (catalogItems.find(item => item.source_key === scope.source_key || item.clip_id === scope.clip_id)?.label || scope.source_key || scope.clip_id));
+  for (const {source, item} of cameras.values()) {
+    sourceNames.push([source.area, item ? cameraLabel(item) : source.camera].filter(Boolean).join(" · "));
+  }
+  if (cameras.size > 3) {
+    interpreted.push(cameras.size + " camera");
+  } else if (cameras.size > 1) {
+    const codes = [...cameras.values()].map(({source}) => source.camera);
+    interpreted.push(...(new Set(codes).size === codes.length ? codes : sourceNames));
+  } else if (cameras.size) {
+    interpreted.push(sourceNames[0]);
+  } else {
+    const locationLabels = [scope.area || submittedSearch.area, scope.camera || submittedSearch.camera].filter(Boolean);
+    interpreted.push(locationLabels.join(" · ") || (coverage.selected === 0 ? "Không có nguồn phù hợp" : "Tất cả camera"));
+  }
+  const single = sources.length === 1 ? sources[0] : null;
+  const selectedKey = scope.source_key || single?.source_key || submittedSearch.source_keys?.[0];
+  if (selectedKey || scope.clip_id) {
+    const selected = catalogItems.find(item => selectedKey
+      ? item.source_key === selectedKey : item.clip_id === scope.clip_id && item.source_type === "upload");
+    const type = selectedKey?.startsWith("live:") ? "Phiên " : "Video ";
+    if (!single?.camera || selected?.label !== "Live " + single.camera) {
+      interpreted.push(type + (selected?.label || scope.clip_id || selectedKey));
+    }
+  }
   if (scope.start) interpreted.push("Từ " + displayRecordingTime(scope.start));
   if (scope.end) interpreted.push("Đến " + displayRecordingTime(scope.end));
-  if (data.criteria?.length) interpreted.push("Đặc điểm: " + data.criteria.join(", "));
-  notice("interpreted-request", interpreted.join(" · "));
+  if (scope.roi && coverage.roi) interpreted.push(`Trong vùng · ${coverage.roi.inside}/${coverage.roi.total} quan sát`);
   const versionEntries = Object.entries(data.as_of_versions || {});
-  const snapshotText = versionEntries.length ? " · Snapshot live: " + versionEntries.map(([key,value]) => {
-    const version = typeof value === "number" ? value : value?.as_of_version;
-    const coverageForSource = data.source_coverage?.[key] || data.source_coverage?.live || {};
-    const sourceItem = catalogItems.find(item => item.source_key === key);
-    const asOfMs = typeof value === "object" ? value?.as_of_ms : coverageForSource.as_of_ms ?? sourceItem?.published_through_ms;
-    return `v${version ?? "?"} đến ${offsetTime(asOfMs || 0)}`;
-  }).join(", ") : "";
-  get("result-status").textContent = results.length + " lần xuất hiện · Đã tra cứu " +
-    (coverage.searched ?? coverage.available ?? "phạm vi chọn") + "/" + (coverage.selected ?? coverage.total ?? "nguồn") + " nguồn" + snapshotText;
+  get("scope-chips").replaceChildren(...interpreted.map(text => element("span", text, "scope-chip")));
+  const criteria = get("criterion-chips");
+  criteria.replaceChildren(...(data.criteria || []).map(text => element("span", text, "criterion-chip")));
+  if (!criteria.childElementCount) criteria.textContent = "Chưa có đặc điểm được tách.";
+  renderMethod(data, sources, versionEntries);
+  const status = get("result-status");
+  status.replaceChildren(element("strong", results.length + " lần xuất hiện"));
+  if (Number.isFinite(data.elapsed_ms)) status.append(element("span", durationLabel(data.elapsed_ms), "search-time"));
   const notes = [
     [coverage.pending, "chưa xử lý xong"], [coverage.failed, "xử lý lỗi"],
     [coverage.missing_time, "thiếu giờ ghi"], [coverage.outside_time, "ngoài khoảng giờ"],
     [coverage.partial, "chỉ được phân tích một phần"],
   ].filter(([count]) => count).map(([count, label]) => count + " nguồn " + label);
   const sourceCoverage = Object.values(data.source_coverage || data.coverage_by_source || {});
-  if (sourceCoverage.some(item => item.available === false || item.error)) notes.push("Một phần nguồn live chưa sẵn sàng; kết quả không bao phủ toàn bộ nguồn đã chọn.");
-  if (data.incomplete_sources?.length) notes.push("Nguồn chưa tra được đầy đủ: " + data.incomplete_sources.map(item => typeof item === "string" ? item : item.source_key || item.source_type || "nguồn live").join(", "));
-  if (data.warnings?.length && data.incomplete_sources?.length) notes.push("Kiểm tra kết nối nguồn camera và local live proxy; phần upload đã tra vẫn được giữ.");
-  if (sourceTypes.includes("live") && !libraryAvailability.live.available) notes.push("Nguồn live chưa kết nối cloud; kết quả chỉ bao gồm nguồn khả dụng.");
-  if (data.incomplete_sources?.includes("live") && clip.value.startsWith("live:")) {
-    const selected = catalogItems.find(item => item.source_key === clip.value);
-    notes.push(`Phiên ${selected?.label || selected?.camera || "live đã chọn"} chưa được tra đầy đủ; xem trạng thái sẵn sàng trong Kho video.`);
+  const waitingForCamera = sourceCoverage.some(item => item.state === "waiting_for_evidence");
+  if (waitingForCamera && (coverage.searched || results.length)) {
+    notes.push("Có phiên đang thu chưa có bằng chứng sẵn sàng.");
+  }
+  const incomplete = new Set((data.incomplete_sources || []).map(item =>
+    typeof item === "string" ? item : item.source_key || item.source_type));
+  const wantsLive = submittedSearch.source_types.includes("live") &&
+    !submittedSearch.source_keys?.[0]?.startsWith("upload:");
+  const liveMissing = incomplete.delete("live") ||
+    (wantsLive && !libraryAvailability.live.available && !versionEntries.length);
+  if (incomplete.size) {
+    const names = [...incomplete].map(key => catalogItems.find(item => item.source_key === key)?.label || key);
+    notes.push("Chưa tra cứu đầy đủ " + names.join(", ") + ". Xem trạng thái trong Kho video.");
+  } else if (liveMissing || sourceCoverage.some(item => item.available === false || item.error)) {
+    notes.push("Chưa tra cứu đủ nguồn camera trực tiếp. Xem trạng thái trong Kho video.");
   }
   if (coverage.verification_partial) notes.push("Chỉ xác minh các mốc trong giới hạn truy xuất.");
+  if (data.source_coverage?.live?.state === "partial") {
+    notes.push("Camera lấy mẫu nên có thể bỏ sót người.");
+  }
+  if (coverage.roi?.unknown) notes.push(coverage.roi.unknown + " quan sát thiếu tọa độ, chưa thể xác minh vị trí.");
   notice("result-notice", notes.length ? notes.join(" · ") : "");
   const empty = get("empty-results");
   empty.hidden = !!results.length;
-  empty.textContent = !coverage.searched && !coverage.available ? "Chưa có nguồn khả dụng trong phạm vi đã chọn."
+  empty.textContent = waitingForCamera && !coverage.searched
+    ? "Phiên đang thu chưa có bằng chứng sẵn sàng. Tìm lại khi mốc tra cứu trên ô camera cập nhật."
+    : !coverage.searched && !coverage.available ? "Chưa có nguồn khả dụng trong phạm vi đã chọn."
     : unknown || coverage.partial ? "Chưa tìm được kết quả có bằng chứng trong phạm vi đã tra cứu."
     : "Không tìm thấy trong phạm vi nguồn đã tra cứu.";
-  get("cards").replaceChildren(...results.map(card));
+  if (!results.length && scope.roi) {
+    const relax = element("button", "Tìm lại toàn cảnh", "secondary");
+    relax.type = "button";
+    relax.id = "relax-region";
+    relax.addEventListener("click", () => {
+      if (pendingSearch || JSON.stringify(fields()) !== searchedFields) return;
+      resetSearchRegion();
+      get("search-form").requestSubmit();
+    });
+    empty.append(" ", relax);
+  }
+  renderCards(results);
 }
 
 function disposeVideo() {
+  get("video-point").hidden = get("video-region").hidden = true;
+  get("roi-evidence-note").hidden = true;
   if (!video) return;
   const prior = video;
   video = null;
@@ -1174,6 +1529,8 @@ function disposeVideo() {
 }
 
 function trackingBox(offset) {
+  const isolated = evidence?.isolatedSample;
+  if (isolated && Math.abs(isolated[0] - offset) <= 40) return isolated.slice(1);
   let low = 0;
   let high = track.length;
   while (low < high) {
@@ -1187,7 +1544,8 @@ function trackingBox(offset) {
     const progress = (offset - before[0]) / (after[0] - before[0]);
     return before.slice(1).map((value, index) => value + (after[index + 1] - value) * progress);
   }
-  const nearest = [before, after].find(sample => sample && Math.abs(sample[0] - offset) <= 180);
+  const tolerance = track.length === 1 && evidence?.live ? 40 : 180;
+  const nearest = [before, after].find(sample => sample && Math.abs(sample[0] - offset) <= tolerance);
   return nearest ? nearest.slice(1) : null;
 }
 
@@ -1245,27 +1603,46 @@ function drawZoom(media, [left, top, right, bottom]) {
 function drawTracking(timestamp) {
   const media = video;
   const ready = media && !media.seeking && media.readyState >= 2 && media.videoWidth > 0;
-  const box = ready
-    ? trackingBox((timestamp ?? media.currentTime) * 1000 + (evidence?.live ? liveSegmentStartMs : 0)) : null;
+  const offset = ready ? (timestamp ?? media.currentTime) * 1000 + (evidence?.live ? liveSegmentStartMs : 0) : null;
+  const box = ready ? trackingBox(offset) : null;
   playerBox.hidden = !box || !get("show-box").checked;
-  if (!playerBox.hidden) {
+  const region = get("video-region");
+  const point = get("video-point");
+  region.hidden = !ready || !evidence?.roi;
+  point.hidden = region.hidden || !evidence?.roi_point || Math.abs(offset - evidence.offset_ms) > 1;
+  const note = get("roi-evidence-note");
+  note.hidden = region.hidden;
+  if (!region.hidden) {
+    const label = point.hidden ? "Đang xem ngữ cảnh. Kết luận thuộc mốc " + offsetTime(evidence.offset_ms) + "."
+      : "Chấm vàng là vị trí xét tại mốc " + offsetTime(evidence.offset_ms) + ".";
+    if (note.textContent !== label) note.textContent = label;
+  }
+  if (!playerBox.hidden || !region.hidden) {
     const fit = Math.min(media.clientWidth / media.videoWidth, media.clientHeight / media.videoHeight);
     const width = media.videoWidth * fit;
     const height = media.videoHeight * fit;
-    const [left, top, right, bottom] = box;
-    Object.assign(playerBox.style, {
-      left: (media.clientWidth - width) / 2 + left * width + "px",
-      top: (media.clientHeight - height) / 2 + top * height + "px",
-      width: (right - left) * width + "px",
-      height: (bottom - top) * height + "px",
-    });
+    const x = (media.clientWidth - width) / 2;
+    const y = (media.clientHeight - height) / 2;
+    if (!playerBox.hidden) {
+      const [left, top, right, bottom] = box;
+      placeRegion(playerBox, {left, top, right, bottom}, width, height, x, y);
+    }
+    if (!region.hidden) placeRegion(region, evidence.roi, width, height, x, y);
+    if (!point.hidden) {
+      point.style.left = x + width * evidence.roi_point[0] + "px";
+      point.style.top = y + height * evidence.roi_point[1] + "px";
+    }
   }
   const zoomed = get("show-zoom").checked;
   get("zoom-pane").hidden = !zoomed;
   get("zoom-empty").hidden = Boolean(box);
   zoomCanvas.hidden = !box;
   if (zoomed && box) drawZoom(media, box);
-  get("tracking-playback-status").hidden = !ready || Boolean(box) || !track.length;
+  const gap = get("tracking-playback-status");
+  gap.hidden = !ready || Boolean(box) || !track.length || (!zoomed && !get("show-box").checked);
+  if (!gap.hidden && !gap.textContent) {
+    gap.textContent = "Không có khung đáng tin cậy tại thời điểm này. Chọn một mốc theo dõi phía trên để quay lại.";
+  }
 }
 
 function queueTrackingFrame(media) {
@@ -1279,12 +1656,16 @@ function queueTrackingFrame(media) {
   });
 }
 
+// Store a single session-relative time. Convert only at the media boundary.
+function mediaSeconds(offset) {
+  return Math.max(0, offset - (evidence?.live ? liveSegmentStartMs : 0)) / 1000;
+}
+
 function seekTracking(offset, reveal = false) {
   playbackOffset = offset;
-  const mediaOffset = evidence?.live ? Math.max(0, offset - liveSegmentStartMs) : offset;
-  if (video && video.readyState >= 1 && mediaOffset / 1000 < video.duration) {
+  const target = mediaSeconds(offset);
+  if (video && video.readyState >= 1 && target < video.duration) {
     video.pause();
-    const target = mediaOffset / 1000;
     if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) < .01) {
       get("video-status").textContent = "Đã mở tại " + offsetTime(offset);
     } else {
@@ -1296,10 +1677,29 @@ function seekTracking(offset, reveal = false) {
 }
 
 function selectFrame(frame, seek = true) {
-  const previewChanged = activeFrame?.evidence_id !== frame.evidence_id;
+  const previewChanged = activeFrame?.evidence_id !== frame.evidence_id ||
+    activeFrame?.preview_url !== frame.preview_url || activeFrame?.bbox !== frame.bbox;
   activeFrame = frame;
   if (previewChanged) {
     const picture = thumbnail(frame.preview_url || frame.thumbnail_url, "Ảnh bằng chứng", "selected-evidence-image");
+    if (frame.bbox) {
+      // SVG's default aspect fit mirrors object-fit: contain, including letterboxing.
+      const image = picture.querySelector("img");
+      image?.addEventListener("load", () => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("class", "scene-marker");
+        const w = image.naturalWidth, h = image.naturalHeight;
+        svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        const rect = document.createElementNS(svg.namespaceURI, "rect");
+        const [left, top, right, bottom] = frame.bbox;
+        for (const [key, value] of Object.entries({x:left*w, y:top*h, width:(right-left)*w, height:(bottom-top)*h})) {
+          rect.setAttribute(key, value);
+        }
+        svg.append(rect);
+        picture.append(svg);
+      }, {once:true});
+    }
     picture.append(element("span", offsetTime(frame.offset_ms), "frame-time"));
     get("selected-frame").replaceChildren(picture);
   }
@@ -1308,76 +1708,93 @@ function selectFrame(frame, seek = true) {
   }
   get("scene-link").href = frame.url;
   get("scene-link").hidden = false;
+  notice("frame-context", frame.evidence_id !== evidence.evidence_id
+    ? "Ảnh ngữ cảnh từ cùng đường theo dõi. Kết luận vẫn thuộc mốc " + offsetTime(evidence.offset_ms) + "." : "");
   get("watch-frame").textContent = "Xem mốc " + offsetTime(frame.offset_ms) + " trong video";
   if (seek) seekTracking(frame.offset_ms);
+}
+
+function liveTrackRequest(selected, sourceTrackId, version) {
+  if (sourceTrackId == null || version == null) return null;
+  const params = new URLSearchParams({track_id: sourceTrackId, evidence_id: selected.evidence_id, track_version: version});
+  return api(`/api/live/sessions/${encodeURIComponent(selected.session_id)}/tracking?${params}`).catch(() => null);
+}
+
+function liveEvidenceSample(selected, data) {
+  if (data.session_id !== selected.session_id || data.evidence_id !== selected.evidence_id ||
+      data.offset_ms !== selected.offset_ms) return null;
+  const own = (data.track || []).filter(sample =>
+    sample.evidence_id === selected.evidence_id && sample.offset_ms === selected.offset_ms);
+  return normalizedTrackSamples(own, {objectSamples:true, trackId:data.source_track_id})[0] || null;
+}
+
+function liveSamples(selected, tracking, original) {
+  const pinned = tracking && tracking.track_version === selected.track_version &&
+    tracking.source_track_id === selected.source_track_id &&
+    (!selected.track_generation || tracking.generation_id === selected.track_generation) &&
+    (!tracking.anchor || tracking.anchor.evidence_id === selected.evidence_id);
+  const samples = pinned ? normalizedTrackSamples(tracking.samples,
+    {objectSamples:true, trackId:tracking.track_id}) : [];
+  // Never interpolate an unlinked legacy box into another person's trajectory.
+  if (!samples.length) return original ? [original] : [];
+  return samples;
 }
 
 async function loadTrack(selected) {
   if (selected.live) {
     try {
+      const pending = liveTrackRequest(selected, selected.source_track_id, selected.track_version);
       const data = await api(selected.evidence_url || `/api/live/sessions/${encodeURIComponent(selected.session_id)}/evidence/${encodeURIComponent(selected.evidence_id)}`);
       if (evidence !== selected || !dialog.open) return;
-      const sourceTrackId = data.source_track_id ?? selected.source_track_id ?? null;
-      let tracking = data;
-      let trackingError = false;
-      let trackingUnpinned = false;
-      const pinnedTrackVersion = selected.track_version ?? data.track_version;
-      if (sourceTrackId != null && pinnedTrackVersion != null) {
-        const params = new URLSearchParams({
-          track_id: String(sourceTrackId),
-          evidence_id: String(selected.evidence_id),
-          track_version: String(pinnedTrackVersion),
-        });
-        try {
-          tracking = await api(`/api/live/sessions/${encodeURIComponent(selected.session_id)}/tracking?${params}`);
-          if (evidence !== selected || !dialog.open) return;
-        } catch {
-          trackingError = true;
-          // Preserve older evidence payloads and keep video review usable if
-          // the detector-tracking endpoint is unavailable on this server.
-          tracking = {samples: data.track || [], max_gap_ms: data.max_gap_ms};
-        }
-      } else if (sourceTrackId != null) {
-        trackingUnpinned = true;
-        tracking = {samples: [], max_gap_ms: data.max_gap_ms};
+      if (data.session_id !== selected.session_id || data.evidence_id !== selected.evidence_id ||
+          data.offset_ms !== selected.offset_ms ||
+          (selected.source_track_id != null && selected.source_track_id !== data.source_track_id)) {
+        throw new Error("Mốc bằng chứng đã thay đổi.");
       }
-      trackGap = Number.isFinite(tracking.max_gap_ms) && tracking.max_gap_ms >= 0 ? tracking.max_gap_ms : 500;
-      const resolvedTrackId = tracking.track_id ?? tracking.source_track_id ?? sourceTrackId;
-      track = normalizedTrackSamples(tracking.samples || tracking.track, {objectSamples: true, trackId: resolvedTrackId});
-      selected.track_version = tracking.track_version ?? data.track_version ?? selected.track_version;
-      selected.track_generation = tracking.generation_id ?? data.track_generation ?? selected.track_generation;
-      selected.track_through_ms = tracking.track_through_ms ?? selected.track_through_ms;
-      const fullVideoUrl = data.full_video_url || selected.full_video_url;
-      const hasFullTimeline = fullVideoUrl &&
-        (data.video_through_ms == null || selected.offset_ms <= data.video_through_ms);
-      if (hasFullTimeline) {
-        liveSegmentStartMs = 0;
-        selected.media_url = fullVideoUrl;
-        selected.video_through_ms = data.video_through_ms ?? selected.video_through_ms;
-        playbackOffset = selected.offset_ms;
-      } else {
-        liveSegmentStartMs = data.segment_start_ms ?? 0;
-        selected.media_url = data.segment_url;
-        selected.seek_ms = data.seek_ms ?? Math.max(0,selected.offset_ms-liveSegmentStartMs);
-        playbackOffset = selected.seek_ms;
-        const segmentEnd = data.segment_end_ms;
-        track = track.filter(([offset]) => offset >= liveSegmentStartMs &&
-          (segmentEnd == null || offset <= segmentEnd));
-      }
-      renderTrackIntervals(trackingIntervals(track));
-      get("show-box").disabled = get("show-zoom").disabled = !track.length;
-      get("track-status").textContent = trackingUnpinned
-        ? "Snapshot tra cứu này chưa ghim phiên bản quỹ đạo bbox; video vẫn có thể xem."
-        : trackingError
-        ? (track.length ? "Đang dùng khung theo dõi tương thích; video vẫn có thể xem."
-          : "Không tải được khung theo dõi; video vẫn có thể xem.")
-        : track.length ? ""
-        : "Không có khung theo dõi trong phạm vi này.";
-      selectFrame({evidence_id:data.evidence_id,offset_ms:data.offset_ms,preview_url:data.scene_url||data.preview_url,
-        url:data.scene_url||data.crop_url,media_url:data.segment_url,segment_start_ms:data.segment_start_ms,seek_ms:data.seek_ms}, false);
+      selected.source_track_id ??= data.source_track_id;
+      selected.track_version ??= data.track_version;
+      selected.track_generation ??= data.track_generation;
+      const original = liveEvidenceSample(selected, data);
+      const full = data.full_video_url || selected.full_video_url;
+      const useFull = full && (data.video_through_ms == null || selected.offset_ms < data.video_through_ms);
+      liveSegmentStartMs = useFull ? 0 : (data.segment_start_ms ?? 0);
+      selected.media_url = useFull ? full : data.segment_url;
+      selected.video_through_ms = data.video_through_ms ?? selected.video_through_ms;
+      selectFrame({evidence_id:data.evidence_id, offset_ms:data.offset_ms,
+        preview_url:data.scene_url || data.preview_url, url:data.scene_url || data.crop_url,
+        bbox:data.scene_url && original ? original.slice(1) : null}, false);
+      if (original) track = [original];
       if (selected.media_url) loadEvidence();
+      else get("video-status").textContent = "Chưa có video tại mốc này.";
+      const tracking = await (pending || liveTrackRequest(selected, selected.source_track_id, selected.track_version));
+      if (evidence !== selected || !dialog.open) return;
+      track = liveSamples(selected, tracking, original);
+      if (!useFull) track = track.filter(([offset]) => offset >= liveSegmentStartMs &&
+        (data.segment_end_ms == null || offset < data.segment_end_ms));
+      trackGap = Number.isFinite(tracking?.max_gap_ms) ? Math.min(500, Math.max(0, tracking.max_gap_ms)) : 500;
+      if (!trackingBox(selected.offset_ms) && original) {
+        // A gap in the dense track may still have an exact detector observation.
+        selected.isolatedSample = original;
+      }
+      const intervals = trackingIntervals(track);
+      if (selected.isolatedSample) {
+        intervals.push({start_ms:selected.offset_ms, end_ms:selected.offset_ms});
+        intervals.sort((a,b) => a.start_ms - b.start_ms);
+      }
+      renderTrackIntervals(intervals);
+      get("show-box").disabled = get("show-zoom").disabled = !intervals.length;
+      get("track-status").textContent = !intervals.length
+        ? "Thiếu dữ liệu vị trí tại mốc này. Bạn vẫn có thể xem video."
+        : track.length < 2 || selected.isolatedSample
+          ? "Chỉ có khung tại mốc bằng chứng này. Chưa đủ dữ liệu để bám theo liên tục."
+          : "";
       drawTracking();
-    } catch { if (evidence===selected&&dialog.open) get("track-status").textContent="Không tải được bằng chứng của phiên."; }
+    } catch {
+      if (evidence === selected && dialog.open) {
+        get("track-status").textContent = "Không tải được bằng chứng của phiên.";
+        get("video-status").textContent = "";
+      }
+    }
     return;
   }
   try {
@@ -1386,10 +1803,18 @@ async function loadTrack(selected) {
     if (evidence !== selected || !dialog.open) return;
     trackGap = Number.isFinite(data.max_gap_ms) && data.max_gap_ms >= 0 ? data.max_gap_ms : 500;
     track = normalizedTrackSamples(data.samples);
+    // Older uploads may reuse a tracker ID after a long gap. Keep the
+    // original evidence even when the corresponding tracking data is lost.
+    const interval = (data.intervals || trackingIntervals(track)).find(part =>
+      part.start_ms <= selected.offset_ms && selected.offset_ms <= part.end_ms);
+    const inSegment = offset => interval && interval.start_ms <= offset && offset <= interval.end_ms;
+    track = track.filter(([offset]) => inSegment(offset));
+    const frames = data.frames.filter(frame =>
+      frame.evidence_id === selected.evidence_id || inSegment(frame.offset_ms));
     get("show-box").disabled = get("show-zoom").disabled = !track.length;
     get("track-status").textContent = track.length ? "" : "Không có khung theo dõi tại mốc này.";
-    renderTrackIntervals(data.intervals || trackingIntervals(track));
-    get("evidence-frames").replaceChildren(...data.frames.map(frame => {
+    renderTrackIntervals(interval ? [interval] : []);
+    get("evidence-frames").replaceChildren(...frames.map(frame => {
       const button = element("button", undefined, "frame-item");
       button.type = "button";
       button.dataset.evidence = frame.evidence_id;
@@ -1399,7 +1824,7 @@ async function loadTrack(selected) {
       button.addEventListener("click", () => selectFrame(frame));
       return button;
     }));
-    const frame = data.frames.find(frame => frame.evidence_id === selected.evidence_id);
+    const frame = frames.find(frame => frame.evidence_id === selected.evidence_id);
     if (frame) selectFrame(frame, false);
     drawTracking();
   } catch {
@@ -1427,7 +1852,7 @@ function loadEvidence() {
   }
 
   function confirmSeek() {
-    const target = playbackOffset / 1000;
+    const target = mediaSeconds(playbackOffset);
     if (video !== media || media.seeking || target >= media.duration ||
         Math.abs(media.currentTime - target) > 0.1) return;
     if (media.readyState >= 2) media.removeAttribute("poster");
@@ -1436,7 +1861,7 @@ function loadEvidence() {
 
   media.addEventListener("loadedmetadata", () => {
     if (video !== media) return;
-    const target = playbackOffset / 1000;
+    const target = mediaSeconds(playbackOffset);
     if (target < 0 || !Number.isFinite(media.duration) || target >= media.duration) {
       fail("Mốc bằng chứng nằm ngoài video.");
       return;
@@ -1456,21 +1881,42 @@ function loadEvidence() {
   stage.prepend(media);
 }
 
+// Keep one player and one set of media controls across both layouts.
+const splitView = window.matchMedia("(min-width: 1024px)");
+splitView.addEventListener("change", () => {
+  if (dialog.open) dialog.close();
+});
+
+function dismissEvidence() {
+  if (!dialog.open) return;
+  sourceButton?.removeAttribute("aria-current");
+  sourceButton = null;
+  dialog.close();
+}
+
 function openEvidence(result, button) {
-  evidence = result;
+  disposeVideo();
+  // A fresh object per open also rejects late responses after cycling A → B → A.
+  evidence = {...result};
   track = [];
   trackGap = 500;
   activeFrame = null;
-  playbackOffset = result.live ? (result.seek_ms ?? 0) : result.offset_ms;
+  liveSegmentStartMs = 0;
+  playbackOffset = result.offset_ms;
   get("show-box").checked = true;
   get("show-zoom").checked = false;
   get("show-zoom").disabled = get("show-box").disabled = true;
   get("evidence-frames").replaceChildren();
   get("track-intervals").replaceChildren();
   get("track-status").textContent = "";
+  get("video-status").textContent = "Đang mở bằng chứng…";
+  get("retry-video").hidden = true;
+  get("tracking-playback-status").hidden = true;
   selectFrame({...result, url: result.live ? (result.scene_url || result.preview_url) : "/media/scene/" + result.run_id + "/" + result.evidence_id}, false);
   get("zoom-pane").hidden = true;
+  sourceButton?.removeAttribute("aria-current");
   sourceButton = button;
+  button.setAttribute("aria-current", "true");
   get("dialog-title").textContent = result.camera + " · " + result.clip_label;
   get("dialog-offset").textContent = "Mốc " + offsetTime(result.offset_ms) +
     (result.recorded_at ? " · Giờ ghi " + result.recorded_at : "");
@@ -1485,12 +1931,24 @@ function openEvidence(result, button) {
     return row;
   });
   get("condition-details").replaceChildren(...details);
-  dialog.showModal();
-  get("close-dialog").focus();
+  if (splitView.matches) {
+    if (!dialog.open) dialog.show();
+    get("close-dialog").focus({preventScroll: true});
+    get("review-grid").scrollIntoView({block: "start"});
+    button.scrollIntoView({block: "nearest"});
+  } else {
+    dialog.showModal();
+    get("close-dialog").focus();
+  }
+  dialog.scrollTop = 0;
   if (!result.live) loadEvidence();
-  loadTrack(result);
+  loadTrack(evidence);
 }
 
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && splitView.matches && dialog.open && !document.fullscreenElement &&
+      !event.defaultPrevented) dialog.close();
+});
 get("close-dialog").addEventListener("click", () => dialog.close());
 get("retry-video").addEventListener("click", loadEvidence);
 get("watch-frame").addEventListener("click", () => { if (activeFrame) seekTracking(activeFrame.offset_ms, true); });
@@ -1507,14 +1965,17 @@ dialog.addEventListener("close", () => {
   if (dialog.open) return;
   disposeVideo();
   evidence = null;
-  (sourceButton?.isConnected ? sourceButton : get("results-title")).focus();
+  sourceButton?.removeAttribute("aria-current");
+  if (sourceButton && !get("search-page").hidden) {
+    (sourceButton.isConnected ? sourceButton : get("results-title")).focus();
+  }
   sourceButton = null;
 });
 
+window.initLanding?.(landingPage, openShirtExample);
 showPage();
-refreshLibrary();
 setInterval(() => {
-  if (!get("library-page").hidden || clips.some(item => item.status === "running" || item.status === "queued")) {
+  if (!libraryLoading && landingPage.hidden && (!get("library-page").hidden || clips.some(item => item.status === "running" || item.status === "queued"))) {
     refreshLibrary();
   }
 }, 2500);

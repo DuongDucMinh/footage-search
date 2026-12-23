@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from fractions import Fraction
+from functools import lru_cache
 
 from contextlib import asynccontextmanager
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field
 from footage_search.demo_runtime import demo_activity, register_demo_runtime
 from footage_search.models import ModelError, Ollama
 from footage_search.retrieval import RetrievalUnavailable, SearchOptions
+from footage_search.roi import SearchRegion, StaleRegion
 from footage_search.search import parse_date, search
 from footage_search.request_scope import read_request
 from footage_search.storage import Store
@@ -51,6 +54,7 @@ class SearchRequest(BaseModel):
     progress_id: UUID | None = None
     source_types: list[Literal["upload", "live"]] | None = None
     source_keys: list[str] | None = None
+    roi: SearchRegion | None = None
 
 
 def create_app(root=None, engine=None, worker=True, embedder=None, *,
@@ -59,6 +63,12 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
     model = engine if engine is not None else Ollama()
     searches = {}
     search_lock = Lock()
+
+    @lru_cache(maxsize=64)
+    def parsed_appearance(url, model_name, text):
+        # Only cache deterministic model output within this app. Time, selected
+        # sources and frozen evidence versions are resolved anew on each search.
+        return tuple(model.parse(text))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -93,7 +103,9 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
     @app.get("/", response_class=HTMLResponse)
     def homepage():
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("style.css", "app.js"):
+        for name in ("style.css", "app.js", "landing.css", "landing.js", "roi.js", "result-timeline.js", "live-thumbnails.js"):
+            if not (STATIC / name).is_file():
+                continue
             version = sha256((STATIC / name).read_bytes()).hexdigest()[:16]
             url = f"/static/{name}"
             page = page.replace(f'"{url}"', f'"{url}?v={version}"')
@@ -121,6 +133,12 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                          "duration_ms":clip.get("duration_ms")})
         return rows
 
+    def live_catalog(capture):
+        # Independent reads over the tunnel. Freeze still happens before parsing.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            health = pool.submit(capture.health)
+            return capture.list(), health.result()
+
     @app.get("/api/library")
     def library():
         uploads=upload_library_rows()
@@ -136,8 +154,7 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
             live_rows=[]
         else:
             try:
-                live_rows=capture.list()
-                health=capture.health()
+                live_rows, health = live_catalog(capture)
                 live_availability={"configured":bool(health.get("configured",True)),
                     "available":bool(health.get("available",False)),"error":health.get("error"),
                     "error_code":health.get("diagnostic_code",health.get("error_code"))}
@@ -206,14 +223,23 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
             upload_rows=upload_library_rows() if "upload" in source_types else []
             upload_selected=[row for row in upload_rows if
                 (not keys or row["source_key"] in keys)]
+            if request.roi is not None:
+                if (live_requested or len(keys) != 1 or
+                        (request.source_types and "live" in request.source_types) or
+                        (request.clip_id and f"upload:{request.clip_id}" not in keys)):
+                    raise ValueError("Hãy chọn đúng một video đã nạp để khoanh vùng.")
+                request.roi.check_clip(upload_selected)
+                selected = upload_selected[0]
+                if ((request.area and selected["area"] != request.area.strip()) or
+                        (request.camera and selected["camera"] != request.camera)):
+                    raise ValueError("Video được khoanh vùng không thuộc khu vực hoặc camera đã chọn.")
 
             capture=getattr(app.state,"live_capture",None)
             live_selected=[]
             live_availability={"configured":False,"available":False,"error":"Live backend is not configured.","error_code":"not_configured"}
             if live_requested and capture is not None:
                 try:
-                    catalog=capture.list()
-                    health=capture.health()
+                    catalog, health = live_catalog(capture)
                     live_availability={"configured":bool(health.get("configured",True)),
                         "available":bool(health.get("available",False)),"error":health.get("error"),
                         "error_code":health.get("diagnostic_code",health.get("error_code"))}
@@ -297,7 +323,12 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                 return empty_result
             if progress_id is not None:
                 with search_lock: searches[progress_id]={"percent":20,"stage":"parse"}
-            criteria=model.parse(query)
+            parse_started = monotonic()
+            criteria = (list(parsed_appearance(model.url, model.text_model, query))
+                        if type(model) is Ollama else model.parse(query))
+            parse_finished = monotonic()
+            timings = {"scope": round((parse_started-request_started)*1000),
+                       "parse": round((parse_finished-parse_started)*1000)}
             if not criteria:
                 raise ValueError("Hãy mô tả đặc điểm nhìn thấy tại một thời điểm.")
             options=SearchOptions(method=request.method or os.environ.get("FOOTAGE_SEARCH_METHOD","bm25"),
@@ -315,9 +346,14 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                     def observations(self,run_id): return app.state.store.observations(run_id)
                     def connect(self): return app.state.store.connect()
                 if upload_selected:
+                    if progress_id is not None:
+                        with search_lock: searches[progress_id]={"percent":35,"stage":"retrieve"}
+                    upload_started = monotonic()
                     archive=search(UploadScope(),model,query,(request.area or "").strip() or None,
-                        request.camera,None,start,end,options=options,embedder=embedder,criteria=criteria)
+                        request.camera,None,start,end,options=options,embedder=embedder,criteria=criteria,
+                        roi=request.roi)
                     archive_result=archive
+                    timings["upload"] = round((monotonic()-upload_started)*1000)
                     for row in archive["results"]:
                         row["source_key"]=f"upload:{row['clip_id']}"; row["source_type"]="upload"
                         row["evidence_url"]=row.get("thumbnail_url")
@@ -335,7 +371,12 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                     warnings.append(live_availability["error"] or "Live backend unavailable."); unknown=True
                 else:
                     live_scanned=0; live_partial=False; live_uncertain=False
-                    for item in live_selected:
+                    live_started = monotonic()
+                    for index, item in enumerate(live_selected):
+                        if progress_id is not None:
+                            with search_lock:
+                                searches[progress_id]={"percent":55+40*index//len(live_selected),
+                                                       "stage":"live","camera":item.get("camera")}
                         session_id=item["session_id"]; token=snapshots.get(session_id)
                         if not token:
                             live_partial=True; live_failure_error="Live snapshot is unavailable."
@@ -359,9 +400,16 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                             uncertain=bool(branch.get("unknown") or branch.get("coverage",{}).get("partial"))
                             live_uncertain|=uncertain
                             unknown|=uncertain
+                            counts = branch.get("trace", {}).get("counts", {})
+                            waiting = item.get("status") in {"recording", "running", "finalizing"} and (
+                                token["as_of_ms"] == 0 or not branch.get("coverage", {}).get("searched"))
+                            unknown |= waiting
                             source_coverage[key]={"available":True,"selected":branch.get("coverage",{}).get("selected",0),
                                 "searched":branch.get("coverage",{}).get("searched",0),
-                                "state":"partial" if uncertain else "complete","unknown":uncertain,
+                                "counts":{name:counts[name] for name in ("observations_scoped","shortlist","garment_image_calls")
+                                          if name in counts},
+                                "state":"waiting_for_evidence" if waiting else ("partial" if uncertain else "complete"),
+                                "unknown":uncertain or waiting,
                                 "as_of_version":token["as_of_version"],"as_of_ms":token["as_of_ms"]}
                             for result in branch.get("results",[]):
                                 result["source_key"]=key; result["source_type"]="live"
@@ -376,6 +424,8 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                                 "error_code":getattr(exc,"kind","backend_error"),
                                 "as_of_version":token["as_of_version"],"as_of_ms":token["as_of_ms"]}
                             warnings.append(f"Live session {session_id}: {exc}")
+                    if live_selected:
+                        timings["live"] = round((monotonic()-live_started)*1000)
                     if live_partial:
                         unknown=True
                         if "live" not in incomplete: incomplete.append("live")
@@ -399,6 +449,7 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                     selected=sum(source_coverage.get(kind,{}).get("selected",0) for kind in ("upload","live")),
                     searched=sum(source_coverage.get(kind,{}).get("searched",0) for kind in ("upload","live")))
             output=dict(archive_result or {})
+            output["timings_ms"] = timings
             output.update({"criteria":[label for label,_ in criteria],"results":results,"coverage":coverage,
                 "source_coverage":source_coverage,"incomplete_sources":list(dict.fromkeys(incomplete)),
                 "as_of_versions":as_of_versions,"warnings":warnings,"unknown":unknown,
@@ -425,6 +476,9 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
                                "area":row.get("area"),"camera":row.get("camera"),"clip_id":row["session_id"]}
                               for row in live_selected)
             output["scope"]["source_keys"]=[row["source_key"] for row in scope_rows]
+            if request.roi is not None:
+                output["scope"]["roi"] = archive_result["scope"]["roi"]
+                output["scope"]["clip_id"] = upload_selected[0]["clip_id"]
             existing_sources=output["scope"].get("sources")
             if existing_sources is None:
                 output["scope"]["sources"]=[{"area":row["area"],"camera":row["camera"],
@@ -444,7 +498,7 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
         except ValueError as exc:
             if progress_id is not None:
                 with search_lock: searches.pop(progress_id,None)
-            raise HTTPException(422,str(exc)) from exc
+            raise HTTPException(409 if isinstance(exc, StaleRegion) else 422, str(exc)) from exc
         except (ModelError,RetrievalUnavailable) as exc:
             if progress_id is not None:
                 with search_lock: searches.pop(progress_id,None)
@@ -566,11 +620,13 @@ def create_app(root=None, engine=None, worker=True, embedder=None, *,
         return FileResponse(path, media_type="image/jpeg")
 
     @app.get("/media/clip-preview/{clip_id}")
-    def clip_preview(clip_id: str):
+    def clip_preview(clip_id: str, run: str | None = None):
         store = app.state.store
         row = store.clip_visual(clip_id)
         if row is None:
             raise HTTPException(404, "Không tìm thấy clip.")
+        if run is not None and run != (row["published_run"] or ""):
+            raise HTTPException(409, "Video đã thay đổi. Hãy tải lại ảnh và vẽ lại vùng tìm kiếm.")
         if row["published_run"]:
             directory = store.root / "runs" / row["published_run"]
             source = directory / "video.mp4"

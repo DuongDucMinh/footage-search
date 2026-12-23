@@ -7,11 +7,12 @@ from time import monotonic
 from footage_search.captions import facts_for_row
 from footage_search.upper_body import is_shirtless_query, shirtless_verdict
 from footage_search.request_scope import read_request
+from footage_search.roi import SearchRegion
 from footage_search.retrieval import SearchOptions, default_embedder, retrieve, verify, color_verdict, drinkware_verdict, content_words, _rule
 from footage_search.color_intent import color_variants
 from footage_search.tracing import Trace
 from footage_search.visuals import track_frame_qualities
-from footage_search.garment_review import verify_candidates
+from footage_search.garment_review import color_garment_criterion, possible_black_top, verify_candidates
 import re
 
 
@@ -53,7 +54,7 @@ def _sort_key(result):
     )
 
 
-def _scope(store, area, camera, clip_id, start, end, sources=None):
+def _scope(store, area, camera, clip_id, start, end, sources=None, roi=None):
     clips = [
         clip for clip in (store.clips() if sources is None else sources)
         if (not area or clip["area"] == area)
@@ -64,6 +65,10 @@ def _scope(store, area, camera, clip_id, start, end, sources=None):
         "selected": len(clips), "searched": 0, "cameras": 0, "pending": 0,
         "failed": 0, "missing_time": 0, "outside_time": 0, "partial": 0,
     }
+    if roi is not None:
+        # Recheck after query parsing in case the worker has published a new run.
+        roi.check_clip(clips)
+        coverage["roi"] = {"total": 0, "inside": 0, "outside": 0, "unknown": 0}
     contexts = {}
     observations = []
     searched_cameras = set()
@@ -92,6 +97,19 @@ def _scope(store, area, camera, clip_id, start, end, sources=None):
             if (start and mark < start) or (end and mark > end):
                 continue
             quality = frame_qualities.get((row["track_id"], row["offset_ms"]))
+            if roi is not None:
+                counts = coverage["roi"]
+                counts["total"] += 1
+                point = quality.get("point") if quality else None
+                if point is None:
+                    counts["unknown"] += 1
+                    continue
+                if not roi.contains(point):
+                    counts["outside"] += 1
+                    continue
+                counts["inside"] += 1
+                row["roi_point"] = point
+                row["crop_overlap"] = quality["overlap_ratio"]
             if "overlap_detected" in row:
                 # Live candidates carry an explicit check over every detector
                 # box at capture time. Migrated legacy rows default to true.
@@ -112,7 +130,8 @@ def _scope(store, area, camera, clip_id, start, end, sources=None):
 
 
 def search(store, engine, query, area, camera=None, clip_id=None, start=None, end=None, *,
-           options=None, embedder=None, criteria=None, interpret_at=None, progress=None):
+           options=None, embedder=None, criteria=None, interpret_at=None, progress=None,
+           roi: SearchRegion | None = None):
     options = options or SearchOptions()
     trace = Trace(
         "search", method=options.method, representation=options.representation,
@@ -125,7 +144,7 @@ def search(store, engine, query, area, camera=None, clip_id=None, start=None, en
         with trace.activate():
             result = _search(
                 store, engine, query, area, camera, clip_id, start, end,
-                options, embedder, criteria, trace, interpret_at, progress,
+                options, embedder, criteria, trace, interpret_at, progress, roi,
             )
     except Exception as exc:
         trace.write(getattr(store, "root", None), exc)
@@ -135,7 +154,7 @@ def search(store, engine, query, area, camera=None, clip_id=None, start=None, en
     return result
 
 
-def _search(store, engine, query, area, camera, clip_id, start, end, options, embedder, criteria, trace, interpret_at, progress):
+def _search(store, engine, query, area, camera, clip_id, start, end, options, embedder, criteria, trace, interpret_at, progress, roi):
     if progress:
         progress(5, "scope")
     sources = None
@@ -149,7 +168,7 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
         if not query:
             raise UnsupportedQuery("Hãy thêm đặc điểm ngoại hình muốn tìm.")
     with trace.measure("scope"):
-        coverage, contexts, observations = _scope(store, area, camera, clip_id, start, end, sources)
+        coverage, contexts, observations = _scope(store, area, camera, clip_id, start, end, sources, roi)
     trace.data["counts"].update(
         clips_selected=coverage["selected"], clips_searched=coverage["searched"],
         observations_scoped=len(observations),
@@ -159,7 +178,7 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
     criteria = criteria if coverage["searched"] else []
     ranked = {}
     unknown = False
-    if coverage["searched"]:
+    if coverage["searched"] and (roi is None or observations):
         if progress:
             progress(20, "parse")
         with trace.measure("parse_query"):
@@ -171,9 +190,12 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             trace.data["debug"]["criteria"] = criteria
         if options.method == "exhaustive":
             rows = observations
+            reviewed_color = None
             if callable(getattr(store, 'garment_images', None)) and callable(getattr(engine, 'review_garment', None)) and any(
                     re.search(r'\b(?:áo|quần|váy|đồ|trang phục)\b', label, re.I) for label, _ in criteria):
-                rows, review_calls, incomplete = verify_candidates(rows,engine,store.garment_images,limit=options.verify_limit)
+                reviewed_color = color_garment_criterion(criteria)
+                rows, review_calls, incomplete = verify_candidates(
+                    rows, engine, store.garment_images, limit=options.verify_limit, color_criterion=reviewed_color)
                 coverage['verification_partial'] = incomplete
                 trace.data['counts']['garment_image_calls'] = review_calls
             if progress:
@@ -182,7 +204,9 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
                 eligible = [row for row in rows if not row.get("evidence_overlap_ambiguous")]
                 # Explicit bare/covered upper-body evidence is deterministic;
                 # omitted clothing stays unknown even in exhaustive mode.
-                model_criteria = [(label, english) for label, english in criteria
+                # A single colour claim already checked on the image is decided
+                # by the same fact rule below. No second text review is needed.
+                model_criteria = [] if reviewed_color else [(label, english) for label, english in criteria
                                   if not is_shirtless_query(label, english) and color_variants(label, english) is None
                                   and not (content_words(english) & {"cup", "mug"})]
                 evaluated = engine.evaluate(model_criteria, eligible) if eligible and model_criteria else {}
@@ -222,7 +246,9 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             rows = retrieve(store, observations, criteria, options, embedder, trace)
             if callable(getattr(store, 'garment_images', None)) and callable(getattr(engine, 'review_garment', None)) and any(
                     re.search(r'\b(?:áo|quần|váy|đồ|trang phục)\b', label, re.I) for label, _ in criteria):
-                rows, review_calls, incomplete = verify_candidates(rows,engine,store.garment_images,limit=options.verify_limit)
+                rows, review_calls, incomplete = verify_candidates(
+                    rows, engine, store.garment_images, limit=options.verify_limit,
+                    color_criterion=color_garment_criterion(criteria))
                 coverage['verification_partial'] = incomplete
                 trace.data['counts']['garment_image_calls'] = review_calls
             with trace.measure("verify"):
@@ -230,6 +256,18 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
                     progress(55, "verify")
                 verdicts, over_budget = verify(engine, rows, criteria, options, trace, progress=progress)
             coverage["verification_partial"] = coverage.get("verification_partial",False) or len(rows) < len(observations) or over_budget
+        if roi is not None:
+            black_labels = {label for label, english in criteria
+                            if color_garment_criterion([(label, english)])
+                            and "black" in content_words(english)
+                            and content_words(english) & {"shirt", "uppergarment"}}
+            if black_labels:
+                directory = store.root / "runs" / roi.run_id
+                for row in rows:
+                    for condition in verdicts[row["evidence_id"]]:
+                        if (condition["label"] in black_labels and condition["status"] == "unknown"
+                                and possible_black_top(directory, row)):
+                            condition.update(possible=True, reason="Áo sẫm màu, vùng thân trên nhìn gần đen. Cần xem ảnh để xác nhận.")
         trace.data["counts"].update(conditions=len(criteria), shortlist=len(rows))
         if options.debug:
             trace.data["debug"]["verdicts"] = verdicts
@@ -250,13 +288,20 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
             for evidence_id in shortlist - matched:
                 debug["drop_reasons"][evidence_id] = (
                     "lower_rank_same_track"
-                    if any(value["status"] == "match" for value in verdicts[evidence_id])
+                    if any(value["status"] == "match" or value.get("possible") for value in verdicts[evidence_id])
                     else "verification_budget" if evidence_id in debug.get("over_budget", [])
                     else "no_confirmed_match"
                 )
     trace.data["counts"]["result_tracks"] = len(ranked)
     scope = {"area": area, "camera": camera, "clip_id": clip_id,
              "start": start.isoformat() if start else None, "end": end.isoformat() if end else None}
+    if roi is not None:
+        scope["roi"] = roi.model_dump()
+        # Known points all outside the region is a valid empty result. Missing
+        # locations or no evidence in the selected time window are inconclusive.
+        unknown |= bool(coverage["roi"]["unknown"] or not coverage["roi"]["total"])
+    elif coverage["searched"] and not observations:
+        unknown = True
     if sources is not None:
         areas = {row["area"] for row in sources}
         cameras = {(row["area"], row["camera"]) for row in sources}
@@ -268,11 +313,11 @@ def _search(store, engine, query, area, camera, clip_id, start, end, options, em
     for item in ordered_results:
         item.pop("_evidence_quality", None)
     return {
-        "criteria": [label for label, _ in criteria],
+        "criteria": [label for label, _ in criteria or []],
         "scope": scope,
         "results": ordered_results,
         "coverage": coverage,
-        "unknown": bool(unknown or coverage.get("verification_partial") or (coverage["searched"] and not observations)),
+        "unknown": bool(unknown or coverage.get("verification_partial")),
         "elapsed_ms": round((monotonic() - trace.started) * 1000),
     }
 
@@ -286,7 +331,7 @@ def _rank(rows, contexts, criteria, verdicts):
             conditions = [dict(item, status="unknown", reason=None) for item in conditions]
         match_count = sum(item["status"] == "match" for item in conditions)
         unknown |= any(item["status"] == "unknown" for item in conditions)
-        if not match_count:
+        if not match_count and not any(item.get("possible") for item in conditions):
             continue
         clip, recorded = contexts[row["run_id"]]
         offset = row["offset_ms"]
@@ -300,6 +345,8 @@ def _rank(rows, contexts, criteria, verdicts):
             "media_url": f"/media/video/{row['run_id']}",
             "thumbnail_url": f"/media/evidence/{row['run_id']}/{row['evidence_id']}",
         }
+        if "roi_point" in row:
+            result["roi_point"] = row["roi_point"]
         key = (result["clip_id"], result["run_id"], result["track_id"])
         if key not in ranked or _sort_key(result) < _sort_key(ranked[key]):
             ranked[key] = result

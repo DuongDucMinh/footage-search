@@ -12,7 +12,7 @@ Tại thư mục repository, sau khi đã cài môi trường và đăng nhập 
 ./scripts/demo.sh start
 ```
 
-Lệnh lần lượt bật VM nếu cần, đợi SSH/Ollama, chạy backend live, mở tunnel hai cổng, chạy preflight rồi app Mac và mở Kho video. Các process chạy nền có log riêng; terminal trả lại sau khi app sẵn sàng. Lần bật VM có thể mất vài phút; chờ thông báo sẵn sàng rồi mới đóng terminal. Sau đó có thể dùng lệnh stop từ terminal khác. Chạy start lần nữa khi phiên đang khỏe sẽ dùng lại phiên đó.
+Lệnh lần lượt bật VM nếu cần, đợi SSH/Ollama, chạy backend live, mở tunnel hai cổng, chạy preflight rồi app Mac và mở [trang giới thiệu](http://127.0.0.1:8765/). Từ đây chọn **Kho video** để nạp hoặc thu, hoặc **Bắt đầu tra cứu** để tìm trong kho. Các process chạy nền có log riêng; terminal trả lại sau khi app sẵn sàng. Lần bật VM có thể mất vài phút; chờ thông báo sẵn sàng rồi mới đóng terminal. Sau đó có thể dùng lệnh stop từ terminal khác. Chạy start lần nữa khi phiên đang khỏe sẽ dùng lại phiên đó.
 
 Khi dùng xong:
 

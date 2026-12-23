@@ -16,6 +16,10 @@ Người phụ trách nạp clip công khai vào kho theo khu vực và camera. 
 
 M1 và M2 là các bước kỹ thuật trong cùng MVP. Nhận diện khuôn mặt, nối danh tính qua nhiều camera, truy vấn chuỗi hành động, live streaming và deploy nằm ngoài phạm vi demo đầu tiên.
 
+## Demo khoanh vùng và bằng chứng
+
+Ngày 23/12/2026, bản demo bổ sung trang mở đầu tương tác, lọc theo vùng vẽ trên một clip đã nạp và dòng thời gian theo video. [Kịch bản và kiểm chứng M004](demo-region.md) ghi kết quả thử với Qwen, các giới hạn và cách tái hiện trên kho giả lập. [Spec 002](specs/002-local-multi-camera-mvp.md) ghi các ca HOME, ROI, UX và TIME.
+
 ## Demo bổ sung · Camera trực tiếp và cloud
 
 [Spec 004](specs/004-live-camera-demo.md) mở rộng riêng sau MVP đầu: cùng app có upload và webcam, vừa thu vừa tra cứu dữ liệu đã công bố, lưu toàn bộ phiên live và bằng chứng trên VPS hiện có. [Kế hoạch](../.claude/plans/live-camera-cloud-demo.md) giữ phạm vi, thứ tự và LIVE-01–15; [UX](live-camera-ux.md) ghi hành vi nút, trạng thái và player. Đây là demo, chưa cam kết hiệu năng hoặc độ phủ lớp 60 người. Luồng upload tiếp tục là phương án dùng khi live chưa ổn định; không tách thành app khác.

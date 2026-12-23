@@ -15,7 +15,7 @@ from footage_search.search import parse_date, search
 from footage_search.models import ModelError
 from footage_search.retrieval import RetrievalUnavailable
 from .store import LiveCapacityError, LiveConflict, LiveNotFound, LiveStore, LiveTrackingUnavailable
-from .scheduler import CaptionScheduler, FairModelGate
+from .scheduler import CaptionScheduler, FairModelGate, GatedSearchModel
 from .playback import PlaybackConflict, PlaybackError, PlaybackMaterializer
 from .tracks import legacy_track_alias
 
@@ -95,6 +95,7 @@ def register_cloud_routes(app, model, root: Path, *, store=None, clock=None,
     playback = PlaybackMaterializer(live)
     app.state.live_playback = playback
     gate=model_gate or FairModelGate()
+    search_model = GatedSearchModel(model, gate)
     scheduler = scheduler or CaptionScheduler(
         live,model,
         max_jobs=int(__import__("os").environ.get("LIVE_CAPTION_MAX_JOBS","128")),
@@ -397,7 +398,10 @@ def register_cloud_routes(app, model, root: Path, *, store=None, clock=None,
                 left,top,right,bottom=map(float,box)
                 if right<=left or bottom<=top:
                     raise ValueError('invalid target bbox')
-                draw=f'drawbox=x=iw*{left}:y=ih*{top}:w=iw*{right-left}:h=ih*{bottom-top}:color=green:t=3'
+                # The crop stays full resolution. Bound the contextual image
+                # before marking it to avoid feeding a second full HD image.
+                scale = "scale='min(iw,960)':'min(ih,960)':force_original_aspect_ratio=decrease"
+                draw=f'{scale},drawbox=x=iw*{left}:y=ih*{top}:w=iw*{right-left}:h=ih*{bottom-top}:color=green:t=3'
                 result=subprocess.run([get_ffmpeg_exe(),'-hide_banner','-loglevel','error','-i','pipe:0',
                                        '-vf',draw,'-frames:v','1','-f','image2pipe','-vcodec','mjpeg','pipe:1'],
                                       input=scene,capture_output=True,timeout=15,check=False)
@@ -409,11 +413,10 @@ def register_cloud_routes(app, model, root: Path, *, store=None, clock=None,
             options = SearchOptions(method=body.method,representation=body.representation,
                                     dense_language=body.dense_language,debug=body.debug,
                                     shortlist_limit=body.shortlist_limit,verify_limit=body.verify_limit)
-            with gate:
-                start=parse_date(body.start); end=parse_date(body.end)
-                result = search(SnapshotStore(), model, body.query.strip(), body.area or session["area"],
-                                body.camera or session["camera"], session_id, start,end,
-                                options=options,criteria=body.criteria)
+            start=parse_date(body.start); end=parse_date(body.end)
+            result = search(SnapshotStore(), search_model, body.query.strip(), body.area or session["area"],
+                            body.camera or session["camera"], session_id, start,end,
+                            options=options,criteria=body.criteria)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except (ModelError,RetrievalUnavailable) as exc:

@@ -37,8 +37,6 @@ def seed(store, create_media=False):
         ]),
         ("no-clock", "G777", None, []),
     ]
-    if create_media:
-        store.root.joinpath("original").write_bytes(b"test source")
     run_ids = {}
     for clip_id, camera, recorded_at, fixture in sources:
         store.add(clip_id, "school", camera, clip_id + ".mp4", recorded_at, "original")
@@ -50,6 +48,9 @@ def seed(store, create_media=False):
             path.mkdir(parents=True)
             color = "green" if camera == "G639" else "navy"
             encode_fixture(path / "video.mp4", color)
+            if clip_id == "first":
+                # Queued uploads use the original file to generate their poster.
+                (store.root / "original").write_bytes((path / "video.mp4").read_bytes())
             for _, evidence, _, _ in fixture:
                 subprocess.run(
                     [get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i",

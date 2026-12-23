@@ -210,7 +210,11 @@ class FramePipeline:
                             max(0,min(65535,round(right*65535/width))),
                             max(0,min(65535,round(bottom*65535/height)))])
                         crop=frame[top:bottom,left:right]
-                        if min(crop.shape[:2])<48:
+                        # A full standing person can be tall but narrower than
+                        # 48px in a wide shot. Avoid discarding such tracks
+                        # while keeping tiny, near-square crops out of the VLM.
+                        crop_h, crop_w = crop.shape[:2]
+                        if min(crop_h, crop_w) < 48 and not (crop_w >= 32 and crop_h >= 96):
                             self.candidate_skipped+=1; continue
                         if max(crop.shape[:2])>560:
                             scale=560/max(crop.shape[:2]); crop=cv2.resize(crop,(max(1,round(crop.shape[1]*scale)),max(1,round(crop.shape[0]*scale))))
@@ -223,9 +227,9 @@ class FramePipeline:
                     elapsed=max(0,timestamp-budget_mark_ms)
                     tokens=min(float(self.candidate_burst),tokens+elapsed*self.candidate_rate/1000.0)
                     budget_mark_ms=timestamp
-                    # Select the oldest unseen track first; after first coverage, refresh the
-                    # track with the stalest admitted caption. Only selected crops are encoded.
-                    detections.sort(key=lambda item:(self.last_admitted.get(item[0],-1),item[1],-
+                    # Keep refresh fairness. Among equally old tracks, prefer
+                    # a clean target to a larger crop containing other people.
+                    detections.sort(key=lambda item:(self.last_admitted.get(item[0],-1),item[1],item[7],-
                                       ((item[4]-item[2])*(item[5]-item[3]))))
                     selected=[]
                     while tokens>=1 and detections:

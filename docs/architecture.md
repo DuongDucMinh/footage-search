@@ -78,6 +78,14 @@ Kho mặc định là `data/local` và có thể đổi bằng `FOOTAGE_ROOT`.
 
 Khi người dùng xác nhận xóa clip upload, API xóa các run, observations, chỉ mục BM25 và media riêng của clip; từ chối clip đang xử lý. Clip đang chờ được xóa trong transaction khóa ghi để worker không nhận đồng thời. Cache vector dùng chung theo nội dung và model không gắn riêng với clip nên không xóa theo clip. Phiên live dùng API xóa riêng của backend live.
 
+### Khoanh vùng trên video đã nạp
+
+`POST /api/search` nhận thêm trường tùy chọn `roi` gồm `run_id` và hình chữ nhật chuẩn hóa `left, top, right, bottom`. Gốc ở góc trên trái của hình video, mỗi trục tăng về bên phải hoặc phía dưới. Chỉ chấp nhận một nguồn upload xác định bằng `source_keys` hoặc `clip_id`. Ảnh `/media/clip-preview/{clip_id}?run=…` và yêu cầu tìm phải cùng lần công bố. Hình ngoài biên, rỗng hoặc nguồn không hợp lệ trả HTTP 422. Run không còn khớp trả HTTP 409. Bỏ trường này giữ nguyên tìm toàn cảnh, live và kết hợp nguồn.
+
+Sau giao bộ lọc nguồn và thời gian, [search.py](../footage_search/search.py) đối chiếu từng quan sát với mẫu tracking đúng `run_id, track_id, offset_ms`. [visuals.py](../footage_search/visuals.py) dùng cùng lần đọc `tracks.json` để tính độ che và điểm `((left + right) / 2, bottom)` của khung người. Điểm nằm trên biên được tính trong vùng. Mất tọa độ hoặc nhiều điểm mâu thuẫn ở cùng mốc được tính vào nhóm thiếu bằng chứng. Chỉ quan sát trong vùng đi tiếp tới truy xuất, xác minh và gộp thẻ. Kiểm tra che khuất vẫn xét cả người khác ngoài vùng. Không nội suy vị trí cho tìm kiếm.
+
+Phản hồi giữ `scope.roi`, `coverage.roi` gồm `total = inside + outside + unknown` theo **quan sát trước truy xuất**, và `roi_point` trên thẻ kết quả. Giao diện tính vị trí hiển thị theo phần video thực sau khi trừ viền đen. Chấm vàng chỉ hiện tại mốc gốc. Dòng thời gian gộp nút theo độ rộng hiển thị, tách theo nguồn và lần xử lý. Mỗi mốc trỏ về thẻ đã xếp hạng của chính nó. Các mốc khác của cùng track trong trình phát là ngữ cảnh, giữ nguyên kết luận ban đầu.
+
 ## Hợp đồng của pilot hybrid
 
 ### 3. Sinh caption và tách chunk
@@ -133,7 +141,7 @@ Model sinh **caption ảnh** lúc nạp và **kết luận có cấu trúc** lú
 
 Điểm thẻ là **số điều kiện khớp chia tổng điều kiện tại một quan sát**. Search chọn mốc tốt nhất trên mỗi track và xếp các thẻ theo tỷ lệ khớp, sau đó ưu tiên ít điều kiện trái hơn và dùng khóa ổn định để phân xử hòa. Ví dụ **áo xanh ở giây 4** và **túi đen ở giây 12** chỉ thành thẻ đủ nếu một mốc cụ thể có bằng chứng cho cả hai. Hai thuộc tính ở hai mốc riêng không được cộng điểm thành một lần khớp.
 
-Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, hiện ảnh lớn trước rồi mở video với HTTP Range và tua đến `offset_ms`. Dải ảnh và player dùng đoạn liên tục của track chứa mốc bằng chứng. Khoảng mất dấu trên 500 ms tạo ranh giới kể cả khi ByteTrack dùng lại ID. Worker áp dụng ranh giới khi ghi track mới và API áp dụng khi đọc bằng chứng của kho cũ. Điểm và ảnh bằng chứng tra cứu thuộc một quan sát gốc. **Zoom theo người** dùng bbox khi có. Clip cũ có thể được lập chỉ mục lại để bổ sung khung.
+Khi bấm thẻ, UI lấy chi tiết theo `run_id` và `evidence_id`, mở video trước ảnh lớn với HTTP Range và tua đến `offset_ms`. Dải ảnh và player dùng đoạn liên tục của track chứa mốc bằng chứng. Khoảng mất dấu trên 500 ms tạo ranh giới kể cả khi ByteTrack dùng lại ID. Worker tách đoạn khi ghi track mới. Với clip cũ, API trả các khoảng theo dõi và giao diện chỉ giữ ảnh ngữ cảnh cùng khoảng với mốc gốc. Điểm và ảnh bằng chứng tra cứu thuộc một quan sát gốc. **Zoom theo người** dùng bbox khi có. Clip cũ có thể được lập chỉ mục lại để bổ sung khung.
 
 ![Trình phát bằng chứng thật của camera M012 tại 00:06 trên clip MOT17-12](images/evidence-real.jpg)
 
@@ -168,7 +176,7 @@ Crop live được gửi tới VLM ngay cả khi các bbox giao nhau. Metadata o
 
 Đường segment live chuẩn hóa theo PTS đầu vào sang video CFR 15 FPS, timebase 1/15, sai số lượng tử tối đa một frame; không để FFmpeg suy diễn timebase WebM 1/1000 thành CFR 1.000 FPS. Nguồn trên 15 FPS có thể bị giảm frame video lưu để về 15 FPS. Đây là nhịp video lưu/xem của demo; offset phân tích vẫn lấy từ PTS thực, không từ số frame đã phân tích. Mã hóa H.264 CRF26, maxrate 5 Mbps/buffer 10 Mbps, giới hạn kích thước 1280×720 và không upscale nguồn nhỏ hơn. Giới hạn bitrate là cấu hình encoder, không phải cam kết dung lượng mỗi segment. [Pilot phát hiện và kiểm chứng lỗi FPS](live-real-test-20261210.md).
 
-VPS giữ `live.sqlite3`, media và candidate đã admitted trên filesystem của VPS. Queue caption giới hạn theo track, số job và byte, có TTL và refresh cooldown; dùng chung một model gate giữa caption và truy vấn live. Candidate giữ ID ổn định khi retry, không thay timestamp bằng lúc model hoàn thành. Các job persisted được nạp lại sau restart; dữ liệu frame chưa admitted trong RAM không có cam kết phục hồi.
+VPS giữ `live.sqlite3`, media và candidate đã admitted trên filesystem của VPS. Queue caption giới hạn theo track, số job và byte, có TTL và refresh cooldown; dùng chung một hàng đợi FIFO cho các lượt gọi model. Truy vấn nhường lượt giữa các lần xác minh để camera có thể tiếp tục tạo mô tả. Candidate giữ ID ổn định khi retry, không thay timestamp bằng lúc model hoàn thành. Các job persisted được nạp lại sau restart; dữ liệu frame chưa admitted trong RAM không có cam kết phục hồi.
 
 `media_uploaded_until_ms` khác `published_through_ms`: video đã lưu chưa phải bằng chứng đã phân tích. `live_windows` đóng liên tiếp sau khi admitted jobs kết thúc và media/index sẵn sàng. Observation chưa publish mang version 0; query chốt version và watermark trước parse/verify, chỉ đọc quan sát thuộc snapshot. Cửa sổ thiếu mẫu có skipped/reason, không suy ra đã kiểm tra mọi người. Tạo index trước publication, không giữ transaction chờ model.
 
@@ -200,4 +208,10 @@ Trạng thái shirtless là evidence explicit về thân trên, không suy từ 
 
 Identity live dùng `(session, pipeline generation UUID, raw tracker ID)`, không reset theo độ trễ wall-clock giữa frame. Alias của ID legacy session/raw/timestamp chỉ áp dụng trên bản sao snapshot khi tìm và mở evidence; không ghi đè observation, không nối raw ID hoặc generation khác nhau.
 
-`evidence_reviews` là annotation ảnh append-only có publication version, hash crop/scene, model và prompt version. Maintenance review dùng scene đánh dấu bbox cùng crop để xác nhận đúng mục tiêu; phiên tăng version, watermark giữ nguyên. `snapshot_at` chỉ đưa review đã công bố ở hoặc trước version vào facts đọc tại thời điểm đó; evidence API cũng tôn trọng version. Caption/facts/track gốc không đổi, search không tự đánh giá lại ảnh. [Hợp đồng LIVE-27/28 và kiểm chứng](live-shirtless-tracks-fix-20261211.md).
+`evidence_reviews` là annotation ảnh append-only có publication version, hash crop/scene, model và prompt version. Maintenance review dùng scene đánh dấu bbox cùng crop để xác nhận đúng mục tiêu; phiên tăng version, watermark giữ nguyên. `snapshot_at` chỉ đưa review đã công bố ở hoặc trước version vào facts đọc tại thời điểm đó; evidence API cũng tôn trọng version. Caption/facts/track gốc không đổi. Việc kiểm tra trang phục khi tìm chỉ tác động đến bằng chứng trong yêu cầu đó. [Hợp đồng LIVE-27/28 và kiểm chứng](live-shirtless-tracks-fix-20261211.md).
+
+### Đo thời gian và hiển thị bằng chứng live
+
+Ứng dụng đọc danh mục camera và kiểm tra kết nối song song. Sau khi cố định phiên bản nguồn, máy chủ chỉ dùng lại kết quả tách ngoại hình cho cùng URL, model và chuỗi mô tả trong tối đa 64 mục RAM. Mỗi lần tìm vẫn xét giờ, khu vực và phiên bản từng phiên từ đầu. `timings_ms` trên phản hồi tìm kiếm thống kê thời gian xác định phạm vi, tách câu và từng nhánh được chạy (`scope`, `parse`, `upload`, `live`). `source_coverage["live:<id>"].counts` có thể chứa số quan sát, ứng viên và lượt xác minh ảnh từ trace của riêng phiên đó. Tổng `elapsed_ms` bao gồm cả chi phí điều phối.
+
+Khi có phiên bản tracking, trình duyệt tải song song bằng chứng và quỹ đạo. Video có thể bắt đầu mở ngay khi có URL. Ảnh đại diện kho lấy từ đoạn 0 khi thẻ vào vùng nhìn thấy. Ảnh toàn cảnh và video ở mốc kết quả có thể dùng bbox gốc đúng bằng chứng. Cách này giúp xem được mốc cũ chưa ghép được với quỹ đạo, nhưng không tạo dữ liệu liên tục. Xem [tiêu chí live](specs/004-live-camera-demo.md) và [kiểm tra trên năm video](live-audit-20261223.md).

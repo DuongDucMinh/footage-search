@@ -1,24 +1,33 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-type="software">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tra cứu video theo mô tả ngoại hình bằng tiếng Việt, khoanh vùng trên khung hình và kiểm tra từng mốc bằng chứng.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
   <title>Tra cứu video</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/landing.css">
+  <script src="/static/landing.js" defer></script>
+  <script src="/static/roi.js" defer></script>
+  <script src="/static/result-timeline.js" defer></script>
+  <script src="/static/live-thumbnails.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#workspace">Đến nội dung chính</a>
-  <aside class="sidebar">
-    <a class="brand" href="#tra-cuu" aria-label="Tra cứu video"><span class="mark" aria-hidden="true"></span><span class="nav-label">Tra cứu video</span></a>
+  <main id="landing-page" hidden tabindex="-1"></main>
+  <a class="skip-link" href="#workspace" hidden>Đến nội dung chính</a>
+  <aside class="sidebar" hidden>
+    <a class="brand" href="#gioi-thieu" aria-label="Trang chủ Tra cứu video"><span class="mark" aria-hidden="true"></span><span class="nav-label">Tra cứu video</span></a>
     <nav aria-label="Điều hướng chính">
       <a href="#tra-cuu" id="nav-search" aria-label="Tra cứu"><span class="nav-icon search-icon" aria-hidden="true"></span><span class="nav-label">Tra cứu</span></a>
       <a href="#kho-video" id="nav-library" aria-label="Kho video"><span class="nav-icon library-icon" aria-hidden="true"></span><span class="nav-label">Kho video</span></a>
     </nav>
   </aside>
-  <main class="shell" id="workspace" tabindex="-1">
+  <main class="shell" id="workspace" tabindex="-1" hidden>
     <section id="search-page">
-      <div class="heading"><h1>Trợ lý tra cứu video</h1></div>
+      <div class="heading" id="tra-cuu"><h1>Trợ lý tra cứu video</h1></div>
       <form id="search-form" class="surface" novalidate>
         <fieldset class="source-mode">
           <legend>Nguồn tìm kiếm</legend>
@@ -26,13 +35,47 @@
           <label><input type="checkbox" id="source-live" checked> Video thu trực tiếp</label>
         </fieldset>
         <p id="source-validation" class="field-error" role="status" hidden>Chọn ít nhất một nguồn video để tra cứu.</p>
-        <p id="search-live-status" class="notice" role="status" hidden></p>
+        <section id="search-live-preview" aria-label="Camera đang thu" hidden>
+          <div id="search-live-video"></div>
+          <div class="search-live-info">
+            <strong id="search-live-title"></strong>
+            <p id="search-live-status" role="status"></p>
+            <button id="search-live-select" class="secondary" type="button">Chọn phiên đang thu</button>
+          </div>
+        </section>
         <div class="search-composer">
           <div class="search-prompt">
             <label for="query">Bạn muốn tìm đoạn nào?</label>
-            <textarea id="query" placeholder="Ví dụ: Tìm người áo đỏ ở camera G421 hôm qua, từ 9h đến 10h" maxlength="600" required rows="3"></textarea>
+            <textarea id="query" placeholder="Ví dụ: Tìm người áo đỏ ở camera G421 hôm qua, từ 9h đến 10h" maxlength="600" required rows="2"></textarea>
           </div>
         </div>
+        <details id="roi-panel">
+          <summary><span class="roi-icon" aria-hidden="true"></span>Khoanh vùng trên video<span id="roi-summary"></span></summary>
+          <div class="roi-panel-body">
+            <div class="roi-panel-heading">
+              <p id="roi-guide" class="muted">Chọn một video đã nạp từ camera cố định để giới hạn vị trí.</p>
+              <button type="button" class="secondary" id="roi-deselect" hidden>Bỏ chọn video</button>
+            </div>
+            <div id="roi-clips" role="group" aria-label="Chọn một video đã nạp"></div>
+            <div id="roi-editor" hidden>
+              <div id="roi-stage" tabindex="0" role="application" aria-label="Chọn vùng trong hình" aria-describedby="roi-help roi-state">
+                <div id="roi-rect" class="roi-rect" hidden></div>
+                <div id="roi-crosshair" hidden></div>
+              </div>
+              <div class="roi-guidance">
+                <h3>Vùng trong hình</h3>
+                <p id="roi-help">Kéo hai góc trên ảnh. Hoặc dùng phím mũi tên và nhấn Enter ở mỗi góc. Nhấn Esc để hủy thao tác.</p>
+                <p id="roi-state" role="status"></p>
+                <div class="actions">
+                  <button type="button" class="secondary" id="roi-redraw">Vẽ lại</button>
+                  <button type="button" class="secondary" id="roi-clear">Bỏ vùng</button>
+                </div>
+                <p class="muted">Vị trí được xét tại điểm giữa cạnh dưới khung người ở từng mốc có bằng chứng.</p>
+              </div>
+            </div>
+          </div>
+        </details>
+        <p id="roi-notice" class="notice" role="status" hidden></p>
         <div class="search-toolbar">
         <details class="search-filters" id="search-filters">
           <summary>Bộ lọc thủ công</summary>
@@ -40,7 +83,7 @@
             <fieldset class="source-filter">
               <legend>Nguồn video</legend>
               <div class="source-filters">
-                <label>Khu vực<select id="area"></select></label>
+                <label>Khu vực camera<select id="area"></select></label>
                 <label>Camera<select id="camera"></select></label>
               <label>Video hoặc phiên<select id="clip"></select></label>
               </div>
@@ -86,19 +129,95 @@
           <p id="result-status" role="status"></p>
         </div>
         <progress id="search-progress" class="clip-progress" max="100" aria-label="Tiến độ tra cứu" hidden></progress>
-        <p id="interpreted-request" class="notice" hidden></p>
-        <p id="result-notice" class="notice" hidden></p>
         <p id="pending-filters" class="notice" hidden>Kết quả của lần tìm trước.</p>
+        <section id="result-method" aria-label="Phân tích yêu cầu và cách tìm" hidden>
+          <div id="interpreted-request">
+            <div class="request-row">
+              <h3>Điều kiện AI đã hiểu</h3>
+              <div id="criterion-chips"></div>
+            </div>
+            <div class="request-row">
+              <h3>Phạm vi</h3>
+              <div id="scope-chips"></div>
+            </div>
+          </div>
+          <details id="method-process">
+            <summary>
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M3 16h14M5 12V8m5 4V3m5 9v-2"/></svg>
+              Quá trình tìm kiếm
+              <span id="method-coverage"></span>
+            </summary>
+            <div id="method-details"></div>
+          </details>
+        </section>
+        <p id="result-notice" class="notice" hidden></p>
         <div id="empty-results" class="empty" hidden></div>
-        <div id="cards" class="cards"></div>
+        <div id="result-filters" role="group" aria-label="Lọc theo độ khớp" hidden></div>
+        <details id="result-timeline" hidden>
+          <summary>Dòng thời gian theo video</summary>
+          <div id="result-timeline-body"></div>
+        </details>
+        <div id="review-grid">
+          <div id="cards" class="cards"></div>
+          <dialog id="evidence-dialog" aria-labelledby="dialog-title">
+            <div class="dialog-header">
+              <div><h2 id="dialog-title"></h2><p id="dialog-offset" class="muted"></p></div>
+              <button id="close-dialog" class="secondary" type="button">Đóng</button>
+            </div>
+            <section class="evidence-section" id="tracking-section" aria-labelledby="tracking-title">
+              <h3 id="tracking-title">Video theo dõi</h3>
+              <div id="track-intervals" class="track-intervals" aria-label="Các đoạn theo dõi được"></div>
+              <p class="muted" id="track-status" role="status"></p>
+              <div class="player-layout">
+                <div class="video-stage">
+                  <div class="player-box" aria-hidden="true" hidden></div>
+                  <div class="roi-rect" aria-hidden="true" id="video-region" hidden></div>
+                  <div id="video-point" aria-hidden="true" hidden></div>
+                </div>
+                <section class="zoom-pane" id="zoom-pane" aria-label="Cận cảnh người đang theo dõi" hidden>
+                  <h4>Cận cảnh theo track</h4>
+                  <div class="zoom-stage">
+                    <canvas id="zoom-canvas" width="544" height="340" aria-label="Hình phóng to người đang theo dõi"></canvas>
+                    <p id="zoom-empty" hidden>Chưa thấy người này tại mốc đang phát.</p>
+                  </div>
+                </section>
+              </div>
+              <p id="roi-evidence-note" class="muted" hidden></p>
+              <div class="player-actions">
+                <p id="video-status" role="status"></p>
+                <div class="actions">
+                  <label class="track-toggle"><input type="checkbox" id="show-box" checked disabled> Khung người theo dõi</label>
+                  <label class="track-toggle"><input type="checkbox" id="show-zoom" disabled> Zoom theo người</label>
+                  <button class="secondary" id="fullscreen-video" type="button" hidden>Toàn màn hình</button>
+                  <button class="secondary" id="retry-video" type="button" hidden>Tải lại video</button>
+                </div>
+              </div>
+              <p class="muted" id="tracking-playback-status" hidden></p>
+            </section>
+            <section class="evidence-section" aria-labelledby="match-title">
+              <h3 id="match-title">Chi tiết độ khớp</h3>
+              <p id="dialog-score"></p>
+              <dl id="condition-details"></dl>
+            </section>
+            <section class="evidence-section" aria-labelledby="frames-title">
+              <div class="section-title"><h3 id="frames-title">Ảnh bằng chứng</h3><a id="scene-link" target="_blank" rel="noopener" hidden>Mở ảnh toàn cảnh</a></div>
+              <div id="selected-frame"></div>
+              <p id="frame-context" class="muted" hidden></p>
+              <div class="actions evidence-image-actions">
+                <button class="secondary" id="watch-frame" type="button">Mở đoạn tại ảnh này</button>
+              </div>
+              <div class="frame-strip" id="evidence-frames"></div>
+            </section>
+          </dialog>
+        </div>
       </section>
     </section>
     <section id="library-page" hidden>
-      <div class="heading spaced"><h1>Kho video</h1><div class="library-actions"><button type="button" class="secondary" id="show-upload" aria-controls="upload-form" aria-expanded="false">Nạp video có sẵn</button><button type="button" class="secondary" id="show-live" aria-controls="live-panel" aria-expanded="false">Thu trực tiếp</button></div></div>
+      <div class="heading spaced" id="kho-video"><h1>Kho video</h1><div class="library-actions"><button type="button" class="secondary" id="show-upload" aria-controls="upload-form" aria-expanded="false">Nạp video có sẵn</button><button type="button" class="secondary" id="show-live" aria-controls="live-panel" aria-expanded="false">Thu trực tiếp</button></div></div>
       <section id="live-panel" class="live-panel" aria-labelledby="live-title" hidden>
         <div class="live-header"><div><h2 id="live-title">Thu trực tiếp</h2><p id="live-status" role="status">Chưa kết nối camera.</p></div>
           <span id="live-coverage" class="live-coverage">Chưa có phiên</span></div>
-        <video id="camera-preview" class="camera-preview" muted playsinline hidden aria-label="Xem trước camera trực tiếp"></video>
+        <div id="library-live-video"><video id="camera-preview" class="camera-preview" muted playsinline hidden aria-label="Xem trước camera trực tiếp"></video></div>
         <div class="live-controls">
           <label>Khu vực<input id="live-area" maxlength="100" placeholder="Ví dụ: Tầng 1"></label>
           <label>Mã camera<input id="live-camera" maxlength="100" placeholder="Ví dụ: CAM-01"></label>
@@ -133,50 +252,6 @@
       <div id="library-list" class="library"></div>
     </section>
   </main>
-  <dialog id="evidence-dialog" aria-labelledby="dialog-title">
-    <div class="dialog-header">
-      <div><h2 id="dialog-title"></h2><p id="dialog-offset" class="muted"></p></div>
-      <button id="close-dialog" class="secondary" type="button">Đóng</button>
-    </div>
-    <section class="evidence-section" aria-labelledby="frames-title">
-      <div class="section-title"><h3 id="frames-title">Ảnh bằng chứng</h3><a id="scene-link" target="_blank" rel="noopener" hidden>Mở ảnh toàn cảnh</a></div>
-      <div id="selected-frame"></div>
-      <div class="actions evidence-image-actions">
-        <button class="secondary" id="watch-frame" type="button">Mở đoạn tại ảnh này</button>
-      </div>
-      <div class="frame-strip" id="evidence-frames"></div>
-    </section>
-    <section class="evidence-section" id="tracking-section" aria-labelledby="tracking-title">
-      <h3 id="tracking-title">Video theo dõi</h3>
-      <div id="track-intervals" class="track-intervals" aria-label="Các đoạn theo dõi được"></div>
-      <p class="muted" id="track-status" role="status"></p>
-      <div class="player-layout">
-        <div class="video-stage"><div class="player-box" aria-hidden="true" hidden></div></div>
-        <section class="zoom-pane" id="zoom-pane" aria-label="Cận cảnh người đang theo dõi" hidden>
-          <h4>Cận cảnh theo track</h4>
-          <div class="zoom-stage">
-            <canvas id="zoom-canvas" width="544" height="340" aria-label="Hình phóng to người đang theo dõi"></canvas>
-            <p id="zoom-empty" hidden>Chưa thấy người này tại mốc đang phát.</p>
-          </div>
-        </section>
-      </div>
-      <div class="player-actions">
-        <p id="video-status" role="status"></p>
-        <div class="actions">
-          <label class="track-toggle"><input type="checkbox" id="show-box" checked disabled> Khung người theo dõi</label>
-          <label class="track-toggle"><input type="checkbox" id="show-zoom" disabled> Zoom theo người</label>
-          <button class="secondary" id="fullscreen-video" type="button" hidden>Toàn màn hình</button>
-          <button class="secondary" id="retry-video" type="button" hidden>Tải lại video</button>
-        </div>
-      </div>
-      <p class="muted" id="tracking-playback-status" hidden></p>
-    </section>
-    <section class="evidence-section" aria-labelledby="match-title">
-      <h3 id="match-title">Chi tiết độ khớp</h3>
-      <p id="dialog-score"></p>
-      <dl id="condition-details"></dl>
-    </section>
-  </dialog>
   <dialog id="timeline-dialog" aria-labelledby="timeline-title">
     <div class="dialog-header"><div><h2 id="timeline-title">Video của phiên camera</h2><p id="timeline-status" class="muted" role="status"></p></div><button id="close-timeline" class="secondary" type="button">Đóng</button></div>
     <video id="timeline-video" controls playsinline preload="metadata" class="timeline-video"></video>

@@ -21,6 +21,20 @@ if sys.platform == "win32":
 from scripts import demo
 
 
+def test_launcher_opens_intro_without_starting_capture(tmp_path, monkeypatch):
+    controller = demo.DemoController(tmp_path, state_dir=tmp_path / "control")
+    calls = []
+
+    def record(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(demo.subprocess, "run", record)
+    controller.open_browser()
+    assert len(calls) == 1
+    assert calls[0][-1] == demo.APP_URL + "/"
+
+
 def test_launcher_refuses_non_macos_before_touching_state_or_gcp(monkeypatch,capsys):
     monkeypatch.setattr(demo.sys,"platform","linux")
     assert demo.main(["status"])==1

@@ -1,5 +1,4 @@
 import json
-import math
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -50,6 +49,27 @@ def snapshot(source: Path, output: Path, offset_ms: int):
         return True
 
 
+def _load_tracks(directory: Path):
+    try:
+        tracks = json.loads((directory / "tracks.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return tracks if isinstance(tracks, dict) else {}
+
+
+def _valid_samples(samples):
+    if not isinstance(samples, list):
+        return
+    for sample in samples:
+        if not (isinstance(sample, list) and len(sample) == 5 and
+                all(type(value) in (float, int) for value in sample)):
+            continue
+        offset, left, top, right, bottom = sample
+        if (0 <= offset < 2**53 and int(offset) == offset
+                and 0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            yield [int(offset), left, top, right, bottom]
+
+
 def playback_track(directory: Path, track_id: str, offset_ms: int):
     """Return this track's complete, ordered samples for gap-aware playback.
 
@@ -58,42 +78,19 @@ def playback_track(directory: Path, track_id: str, offset_ms: int):
     ``offset_ms`` remains in the signature for compatibility with callers that
     select a track from an evidence timestamp.
     """
-    path = directory / "tracks.json"
-    if not path.is_file():
-        return []
-    try:
-        samples = json.loads(path.read_text()).get(track_id, [])
-    except (OSError, ValueError, TypeError):
-        return []
-    clean = []
-    for sample in samples:
-        if not (isinstance(sample, list) and len(sample) == 5 and
-                all(isinstance(value, (int, float)) and math.isfinite(value) for value in sample)):
-            continue
-        offset, left, top, right, bottom = sample
-        if (offset < 0 or not (0 <= left < right <= 1) or not (0 <= top < bottom <= 1)):
-            continue
-        clean.append(sample)
+    samples = _load_tracks(directory).get(track_id, [])
     # Stable deduplication prevents a duplicate PTS from creating a zero-width
     # interpolation interval in the browser.
-    by_offset = {int(sample[0]): [int(sample[0]), *sample[1:]] for sample in clean}
+    by_offset = {row[0]: row for row in _valid_samples(samples)}
     return [by_offset[offset] for offset in sorted(by_offset)]
 
 
 def track_frame_qualities(directory: Path):
     """Compute image-quality signals once for each detection in a run."""
-    path = directory / "tracks.json"
-    if not path.is_file():
-        return {}
-    try:
-        tracks = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return {}
     frames = {}
-    for other_id, samples in tracks.items():
-        for sample in samples:
-            if len(sample) >= 5:
-                frames.setdefault(sample[0], []).append((other_id, sample[1:5]))
+    for other_id, samples in _load_tracks(directory).items():
+        for sample in _valid_samples(samples):
+            frames.setdefault(sample[0], []).append((other_id, sample[1:5]))
     qualities = {}
     for offset_ms, detections in frames.items():
         for track_id, target in detections:
@@ -117,7 +114,13 @@ def track_frame_qualities(directory: Path):
             completeness = 0.25 if edge_margin <= 0.015 else 1.0
             scale = min(1.0, height / 0.50)
             quality = 0.0 if overlap_ambiguous else scale * completeness * (1 - max_overlap)
-            qualities[(track_id, offset_ms)] = {
+            key = (track_id, offset_ms)
+            # A conflicting duplicate cannot establish an unambiguous location.
+            point = [(left + right) / 2, bottom]
+            if key in qualities and qualities[key]["point"] != point:
+                point = None
+            qualities[key] = {
+                "point": point,
                 "overlap_ambiguous": overlap_ambiguous, "quality": quality,
                 "overlap_ratio": max_overlap,
             }

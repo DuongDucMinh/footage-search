@@ -305,3 +305,5 @@ def test_track_frames_clip_previews_and_legacy_mvp_08(tmp_path):
         thumbnails = [client.get(clips[clip_id]["preview_url"]).content for clip_id in ("first", "second")]
         assert all(image.startswith(b"\xff\xd8") for image in thumbnails)
         assert thumbnails[0] != thumbnails[1]
+        # The browser fixture also shows unprocessed clips in the library.
+        assert client.get(clips["elsewhere"]["preview_url"]).headers["content-type"] == "image/jpeg"

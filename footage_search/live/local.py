@@ -576,8 +576,8 @@ def register_local_routes(app, root: Path, remote: LiveRemote, *, capture=None,
         path=f"/api/live/sessions/{session_id}/{rest}"
         try:
             data=await request.body() if request.method in ("POST","DELETE") else None
-            timeout=(float(os.environ.get("LIVE_MODEL_TIMEOUT_SECONDS","30"))+10
-                     if rest.rstrip("/").endswith("search") else remote.timeout)
+            timeout=(float(os.environ.get("LIVE_SEARCH_TIMEOUT_SECONDS","180"))
+                     if rest.rstrip("/") == "search" else remote.timeout)
             if rest.startswith("video/"):
                 timeout = float(os.environ.get("LIVE_VIDEO_TIMEOUT_SECONDS", "120"))
             headers={name:request.headers[name] for name in ("range","if-range") if name in request.headers}

@@ -245,3 +245,19 @@ def test_forgotten_recovered_spool_metadata_stays_deleted_after_restart_offline(
 
     assert second_boot.list() == []
     assert not metadata.parent.exists()
+
+
+def test_session_search_uses_full_search_timeout_not_one_inference(tmp_path, monkeypatch):
+    seen = []
+
+    class TimedRemote(FakeCloud):
+        def request(self, method, path, data=None, content_type="application/json", headers=None, timeout=None):
+            seen.append((path, timeout))
+            return {"results": []}
+
+    monkeypatch.setenv("LIVE_SEARCH_TIMEOUT_SECONDS", "77")
+    remote = TimedRemote()
+    with TestClient(create_app(tmp_path, FixtureEngine(), worker=False, live_backend=remote)) as client:
+        assert client.post("/api/live/sessions/one/search", json={"query":"áo trắng"}).status_code == 200
+        assert client.get("/api/live/sessions/one/tracking").status_code == 200
+    assert seen == [("/api/live/sessions/one/search", 77), ("/api/live/sessions/one/tracking", remote.timeout)]

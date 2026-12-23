@@ -32,6 +32,23 @@ class FairModelGate:
             self.condition.notify_all()
 
 
+class GatedSearchModel:
+    """Share the FIFO with caption jobs per inference, never per search."""
+
+    def __init__(self, model, gate):
+        self._model, self._gate = model, gate
+
+    def __getattr__(self, name):
+        value = getattr(self._model, name)
+        if name not in {"parse", "evaluate", "review_garment"} or not callable(value):
+            return value
+
+        def call(*args, **kwargs):
+            with self._gate:
+                return value(*args, **kwargs)
+        return call
+
+
 class CaptionScheduler:
     def __init__(self, store, model, *, max_jobs=128, max_bytes=32_000_000,
                  ttl_seconds=30, style="free_target", clock=monotonic,
@@ -174,6 +191,8 @@ class CaptionScheduler:
                                   and job.get("overlap_detected") is False)
                 if self.model_gate:
                     with self.model_gate:
+                        if not self.store.candidate_exists(session_id, job["evidence_id"]):
+                            continue
                         raw = self.model.caption_variant(__import__("base64").b64encode(job["crop"]).decode(), self.style)
                 else:
                     raw = self.model.caption_variant(__import__("base64").b64encode(job["crop"]).decode(), self.style)
@@ -185,6 +204,9 @@ class CaptionScheduler:
                         "overlap_detected":not scope_verified,
                         "crop_jpeg":job["crop"],"scene_jpeg":job["scene"],
                         "caption":caption,"caption_raw":raw,"caption_style":self.style,"facts":facts}
+                # Stop can close a window while the model is still generating.
+                if not self.store.candidate_exists(session_id, job["evidence_id"]):
+                    continue
                 self.store.publish_observation(session_id, item)
                 self._finish_window(session_id, job["window_seq"])
             except Exception as exc:

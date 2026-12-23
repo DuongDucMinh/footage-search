@@ -5,6 +5,20 @@ from fastapi.testclient import TestClient
 import footage_search.app as web_app
 
 
+def test_intro_and_search_load_versioned_assets_in_dependency_order(tmp_path):
+    with TestClient(web_app.create_app(tmp_path, worker=False)) as client:
+        html = client.get("/").text
+        assets = re.findall(r'"/static/([^"]+\?v=[a-f0-9]+)"', html)
+        names = [asset.split("?")[0] for asset in assets]
+        assert {"style.css", "landing.css", "app.js"}.issubset(names)
+        for script in ("landing.js", "roi.js", "result-timeline.js", "live-thumbnails.js"):
+            assert names.index(script) < names.index("app.js")
+        for asset in assets:
+            response = client.get(f"/static/{asset}")
+            assert response.status_code == 200
+            assert response.content == (web_app.STATIC / asset.split("?")[0]).read_bytes()
+
+
 def test_homepage_refreshes_asset_urls_when_contents_change(tmp_path, monkeypatch):
     static = tmp_path / "static"
     static.mkdir()

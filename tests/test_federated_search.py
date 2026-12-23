@@ -194,6 +194,8 @@ def test_both_sources_parse_once_freeze_all_live_snapshots_and_namespace_results
     assert response.status_code == 200, response.text
     data = response.json()
     assert engine.parse_calls == 1
+    assert set(data["timings_ms"]) == {"scope", "parse", "upload", "live"}
+    assert all(value >= 0 for value in data["timings_ms"].values())
     snapshots = [call for call in remote.calls if call[1] == "/internal/live/snapshots"]
     assert len(snapshots) == 1
     assert set(snapshots[0][2]["session_ids"]) == {"shared", "live-two"}
@@ -322,11 +324,43 @@ def test_local_app_integrates_with_cloud_fastapi_catalog_snapshot_and_search(tmp
                         if item["source_key"] == f"live:{unknown_time_id}")
     assert unknown_item["recorded_at"] is None
     assert search_response.status_code == 200, search_response.text
+
     data = search_response.json()
     assert {item["source_key"] for item in data["results"]} == {"upload:upload-hit", f"live:{session_id}"}
     assert data["source_coverage"][f"live:{session_id}"]["as_of_ms"] == 5000
     assert any(path == "/internal/live/snapshots" for _, path, _ in remote.calls)
     assert any(path == f"/api/live/sessions/{session_id}/search" for _, path, _ in remote.calls)
+
+def test_recording_camera_can_be_searched_after_first_window_without_stopping(tmp_path):
+    cloud_store = LiveStore(tmp_path / "cloud-store", min_free_bytes=0)
+    cloud_app = create_app(tmp_path / "cloud-app", FixtureEngine(), worker=False, live_store=cloud_store)
+    with TestClient(cloud_app) as cloud_client:
+        session = cloud_store.create("school", "G001", "Fixture camera")
+        session_id = session["session_id"]
+        key = f"live:{session_id}"
+        remote = InProcessCloudRemote(cloud_client)
+        with TestClient(make_app(tmp_path / "local-app", remote, CountingEngine())) as local:
+            body = {"query": FULL, "method": "exhaustive", "source_types": ["live"], "source_keys": [key]}
+            response = local.post("/api/search", json=body)
+            assert response.status_code == 200, response.text
+            waiting = response.json()
+            assert waiting["unknown"] and not waiting["results"]
+            assert waiting["source_coverage"][key]["state"] == "waiting_for_evidence"
+            media = b"synthetic closed MP4 segment"
+            cloud_store.commit_segment(session_id, 0, media, 0, 5000, sha256(media).hexdigest())
+            cloud_store.open_window(session_id, 0, 0, 5000)
+            cloud_store.publish_observation(session_id, {
+                **observation("new", "person", 1000, FULL), "window_seq": 0,
+                "bbox": [.1, .1, .4, .9], "crop_jpeg": b"crop", "scene_jpeg": b"scene",
+                "overlap_detected": False,
+            })
+            cloud_store.close_window(session_id, 0)
+            response = local.post("/api/search", json=body)
+            assert response.status_code == 200, response.text
+            ready = response.json()
+            assert ready["source_coverage"][key]["as_of_ms"] == 5000
+            assert [row["evidence_id"] for row in ready["results"]] == ["new"]
+            assert cloud_store.get(session_id)["status"] == "recording"
 
 
 def test_backend_down_keeps_upload_results_with_incomplete_live_coverage(tmp_path):
@@ -416,3 +450,24 @@ def test_federated_shirtless_search_finds_new_session_and_pins_both_snapshots(tm
     }
     assert data["source_coverage"][f"live:{current['session_id']}"]["as_of_ms"] == 5000
     assert data["source_coverage"][f"live:{old['session_id']}"]["as_of_ms"] == 5000
+
+
+def test_repeat_appearance_reuses_parse_but_refreezes_live_data(tmp_path, monkeypatch):
+    from footage_search.models import Ollama
+
+    engine = Ollama()
+    calls = []
+    monkeypatch.setattr(engine, "parse", lambda text: calls.append(text) or [("áo đỏ", "red shirt")])
+    remote = FederatedRemote(make_sessions())
+    with TestClient(make_app(tmp_path, remote, engine)) as client:
+        def search_version():
+            response = client.post("/api/search", json={"query":"áo đỏ", "source_types":["live"]})
+            assert response.status_code == 200, response.text
+            return response.json()["as_of_versions"]["live:shared"]
+        assert search_version() == 1
+        remote.versions["shared"] = {"as_of_version":2, "as_of_ms":10000}
+        assert search_version() == 2
+        assert calls == ["áo đỏ"]
+        engine.text_model = "another-model"
+        assert search_version() == 2
+        assert calls == ["áo đỏ", "áo đỏ"]

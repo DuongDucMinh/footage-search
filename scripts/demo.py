@@ -251,7 +251,7 @@ class DemoController:
                 if not no_browser:
                     try: self.open_browser()
                     except Exception as exc: print(f"WARNING: demo is ready, but browser could not open automatically: {exc}")
-                print("Demo đã sẵn sàng: http://127.0.0.1:8765/#kho-video",flush=True)
+                print(f"Demo đã sẵn sàng tại {APP_URL}/",flush=True)
                 return 0
             except BaseException as exc:
                 print(f"Khởi động thất bại: {exc or type(exc).__name__}. Bắt đầu thu hồi tài nguyên của lượt này…",flush=True)
@@ -451,7 +451,7 @@ class DemoController:
 
     def open_browser(self):
         chrome=Path("/Applications/Google Chrome.app")
-        args=["open","-a","Google Chrome",APP_URL+"/#kho-video"] if chrome.exists() else ["open",APP_URL+"/#kho-video"]
+        args=["open","-a","Google Chrome",APP_URL+"/"] if chrome.exists() else ["open",APP_URL+"/"]
         result=subprocess.run(args,capture_output=True,text=True,check=False)
         if result.returncode:
             raise DemoError(result.stderr.strip() or "open command failed")

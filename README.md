@@ -59,9 +59,13 @@ Giữ Ollama chạy và khởi động app trong terminal của dự án.
 | macOS/Linux | `.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
 | Windows | `.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
 
+[Trang mở đầu](http://127.0.0.1:8765/) có camera minh họa nhìn theo con trỏ. **Bắt đầu tra cứu** mở màn tìm kiếm. **Thử với áo trắng** điền câu mẫu để sửa hoặc gửi. Nếu kho có đúng một clip `MOT17-04.mp4` của M004 đã có dữ liệu bám vết, ứng dụng chọn sẵn clip đó. Bạn cũng có thể [vào thẳng Tra cứu](http://127.0.0.1:8765/#tra-cuu).
+
 1. Mở [Kho video](http://127.0.0.1:8765/#kho-video), chọn **Nạp video có sẵn** và điền thông tin theo [bảng 7 video demo](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Với gói của nhóm, bắt đầu bằng `MOT17-07-street-00-10.mp4`. Nếu chưa có gói, dùng [clip công khai tải trực tiếp và câu hỏi đi kèm](docs/setup.md#nạp-và-tra-cứu-một-video).
-2. Khi clip báo **Sẵn sàng**, bấm tên clip để mở Tra cứu với bộ lọc đúng nguồn. Với clip trên, gửi `Tìm người mặc áo trắng và váy xanh lá`.
+2. Khi clip báo **Sẵn sàng**, bấm **Tra cứu** trên dòng clip để mở bộ lọc đúng nguồn. Với clip trên, gửi `Tìm người mặc áo trắng và váy xanh lá`.
 3. Mở một thẻ và kiểm tra ảnh bằng chứng, trạng thái từng điều kiện và mốc video. Giữ terminal chạy trong suốt buổi thử. Dùng `Ctrl+C` để dừng app khi xong.
+
+**Tìm trong một phần khung hình.** Mở **Khoanh vùng trên video**, chọn ảnh của một video đã nạp từ camera cố định và kéo hình chữ nhật trên ảnh. Có thể dùng các phím mũi tên và Enter để đặt hai góc. Gửi yêu cầu, mở thẻ hoặc chọn mốc trên dòng thời gian. Chấm vàng đánh dấu điểm giữa cạnh dưới khung người tại mốc bằng chứng. Nút **Bỏ vùng** giữ nguồn đã chọn. Khi kết quả rỗng, **Tìm lại toàn cảnh** bỏ vùng và gửi lại ngay. Xem [cách kiểm thử và số liệu M004](docs/demo-region.md).
 
 **Nếu muốn thử nhiều nguồn**, nạp clip đường phố và siêu thị. Xóa bộ lọc đã chọn trước đó, rồi gửi `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi hiển thị phải gồm **M017** và **M012**.
 

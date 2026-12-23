@@ -22,9 +22,15 @@ class LiveOllama(Ollama):
               "messages":[{"role":"system","content":system},
                           {"role":"user","content":prompt,**({"images":list(images)} if images else {})}]}
         if schema is None:
-            body["options"]["num_predict"]=160
+            # A live free-text caption is at most three short sentences.
+            # Bound repeated output so one crop cannot stall the camera queue.
+            body["options"]["num_predict"]=96 if images and not raw else 160
         else:
             body["format"]=schema
+            if images and "target_confirmed" in schema.get("properties", {}):
+                # A short verdict must fit in one answer. Malformed or
+                # truncated JSON is handled as unavailable, never a match.
+                body["options"]["num_predict"]=128
         request=Request(self.url+"/api/chat",data=json.dumps(body).encode(),
                         headers={"Content-Type":"application/json"})
         started=monotonic(); reply=None; failed=False

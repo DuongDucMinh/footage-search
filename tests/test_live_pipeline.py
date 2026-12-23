@@ -274,3 +274,56 @@ def test_blocked_control_enqueue_does_not_hold_sender_lock():
             producer.join(2)
         pipeline.stop(timeout=3)
     assert producer is not None and not producer.is_alive()
+
+
+def test_clean_tall_narrow_person_gets_first_caption_without_losing_other_boxes():
+    class Ids(FakeIds):
+        def tolist(self):
+            return [1, 2, 3]
+
+    class Coords(FakeCoords):
+        def tolist(self):
+            return [[0, 0, 85, 120], [25, 20, 105, 120], [115, 5, 149, 115]]
+
+    class Boxes:
+        id, xyxy = Ids(), Coords()
+
+    class Detector:
+        def track(self, frame, **kwargs):
+            return [type("Result", (), {"boxes": Boxes()})()]
+
+    remote = RetryRemote()
+    pipeline = FramePipeline("narrow", remote, detector=Detector(), retry_backoff_seconds=.001)
+    pipeline.submit(0, 0, synthetic_jpeg())
+    report = pipeline.stop(timeout=5)
+    assert report["candidate_selected"] == 1 and report["candidate_deferred"] == 2
+    candidate, = [data for _, path, data in remote.events if path.endswith("/observations")]
+    assert candidate["track_id"].endswith(":3")
+    assert candidate["overlap_detected"] is False
+    batch, = [data for _, path, data in remote.events if path.endswith("/track-batches")]
+    assert [sample[1] for sample in batch["samples"]] == [1, 2, 3]
+
+
+def test_search_releases_model_gate_between_reviews():
+    from footage_search.live.scheduler import GatedSearchModel
+
+    events = []
+
+    class Gate:
+        def __enter__(self):
+            events.append("enter")
+        def __exit__(self, *_):
+            events.append("exit")
+
+    class Model:
+        model = "fixture"
+        def review_garment(self, *_):
+            events.append("review")
+        def evaluate(self, *_):
+            events.append("evaluate")
+
+    gated = GatedSearchModel(Model(), Gate())
+    assert gated.model == "fixture" and not hasattr(gated, "parse")
+    gated.review_garment()
+    gated.evaluate()
+    assert events == ["enter", "review", "exit", "enter", "evaluate", "exit"]
