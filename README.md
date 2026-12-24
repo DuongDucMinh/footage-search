@@ -1,30 +1,33 @@
 # footage-search
 
-Tra cứu người trong video đã ghi hoặc phiên camera trực tiếp bằng mô tả ngoại hình tiếng Việt. Nạp clip hoặc thu camera trong **Kho video**, rồi mở ảnh và video từ thẻ kết quả. Mỗi thẻ cho biết điều kiện nào **khớp**, **không khớp** hoặc **chưa xác minh** tại mốc bằng chứng.
+Tra cứu người theo mô tả ngoại hình tiếng Việt trong video đã nạp và các phiên camera trực tiếp. Ví dụ, tìm người mặc áo trắng trong một phần khung hình, rồi mở video ngay tại mốc có bằng chứng.
 
-![Giao diện thực tế trả kết quả tìm áo đen từ camera M012 và M017 trên hai clip MOT17](docs/images/search-real.jpg)
-
-Ảnh chụp app cổng 8765 khi chạy câu **“Tìm người mặc áo đen ở đường phố và siêu thị”**. App đã tra cứu **2 clip từ 2 camera**. [Nguồn video và cách nạp](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm)
+![Trang mở đầu với camera minh họa, nút Bắt đầu tra cứu và Thử với áo trắng](docs/images/readme-home.webp)
 
 ## Bắt đầu
 
-**Partner chạy trên máy riêng (Windows, macOS hoặc Linux):** dùng [hướng dẫn hoàn toàn local](docs/partner-local-setup.md), gồm upload và camera trực tiếp với backend localhost. Không cần VPS/gcloud. Launcher `demo.sh` bên dưới chỉ dành cho cấu hình Mac/VPS của chủ dự án.
+| Cách chạy | Hướng dẫn |
+| --- | --- |
+| Nạp và tra cứu video trên Windows, macOS hoặc Linux | Làm theo các bước bên dưới. App và kho video chạy trên máy của bạn. |
+| Thêm camera trên máy của thành viên nhóm | Chạy thêm backend live trên cùng máy, cổng 8771. [Thiết lập hoàn toàn local](docs/partner-local-setup.md#5-tùy-chọn-camera-trực-tiếp-cũng-chạy-hoàn-toàn-local) |
+| Demo trên Mac của chủ dự án với Google Cloud VPS | Dùng `./scripts/demo.sh status`, `start` và `stop` theo hướng dẫn launcher. App và kho upload ở Mac, Ollama và backend live ở VPS qua SSH tunnel. [Hướng dẫn Mac/VPS](docs/live-startup.md) |
 
-### 1. Chuẩn bị mã nguồn và video
+### 1. Lấy mã nguồn và chọn video
 
-Chọn cách lấy dự án theo tài liệu bạn nhận được.
-
-- **Có gói demo của nhóm.** Giải nén ZIP và mở Terminal hoặc PowerShell trong thư mục `footage-search` chứa tệp `pyproject.toml`. Bộ 7 video nằm trong `data/demo-inputs/`.
-- **Dùng Git.** Chạy hai lệnh dưới đây. Checkout mới có kho trống và gói video cũ `archive/demo-legacy/video-mau.zip`. Xem [hướng dẫn](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Bộ 10 video mới nằm trong `demo-videos/video-demo-moi.zip` và dùng Git LFS; cài Git LFS và chạy `git lfs pull` sau khi clone. ZIP có thông tin nguồn và checksum.
+Mở thư mục chứa `pyproject.toml` trong bản ZIP của nhóm, hoặc clone dự án.
 
 ```sh
 git clone https://github.com/DuongDucMinh/footage-search.git
 cd footage-search
 ```
 
-### 2. Cài môi trường và kiểm tra
+- **Thử nhanh với một clip ngắn.** Dùng video bạn có quyền xử lý, hoặc lấy `MOT17-07-street-00-10.mp4` từ bộ 7 clip MEVA/MOT17. Gói bàn giao đặt các clip trong `data/demo-inputs/`. Trong bản clone, bộ này nằm ở `archive/demo-legacy/video-mau.zip`. [Giải nén và điền thông tin camera](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm)
+- **Thử bộ PersonPath22.** Cài [Git LFS](https://git-lfs.com/), chạy `git lfs pull` và giải nén [video-demo-moi.zip](demo-videos/video-demo-moi.zip). ZIP gồm 10 video gốc, tài liệu nguồn và checksum. Chọn từng tệp để nạp trong **Kho video**.
+- **Chạy kịch bản khoanh vùng M004.** Dùng clip `MOT17-04.mp4` đã xử lý tại camera `M004`. [Kịch bản 90 giây và mốc đối chiếu](docs/demo-region.md)
 
-Cài [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Ollama](https://ollama.com/download), sau đó mở Ollama. Cài [Git](https://git-scm.com/downloads) nếu dùng lộ trình clone. Chạy từ thư mục chứa `pyproject.toml`. Lần đầu, `uv` có thể tải Python 3.11 và Ollama tải Qwen3-VL khoảng 1,9 GB.
+### 2. Cài và mở app local
+
+Cài [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Ollama](https://ollama.com/download), rồi mở Ollama hoặc khởi động service Ollama trên máy. Chạy khối lệnh phù hợp trong thư mục dự án. Với môi trường đã cài, chạy lại hai lệnh cuối để kiểm tra và mở app. Nếu `check-local.py` báo `ERROR`, xử lý trước khi chạy Uvicorn. [Cấu hình và xử lý lỗi](docs/setup.md#xử-lý-lỗi)
 
 **macOS/Linux · Terminal**
 
@@ -35,6 +38,7 @@ mkdir -p models
 curl -fL -o models/yolo11n.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
 ollama pull qwen3-vl:2b-instruct
 .venv/bin/python scripts/check-local.py
+.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765
 ```
 
 **Windows · PowerShell**
@@ -46,59 +50,56 @@ New-Item -ItemType Directory -Force models | Out-Null
 curl.exe -fL -o models\yolo11n.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
 ollama pull qwen3-vl:2b-instruct
 .\.venv\Scripts\python.exe scripts/check-local.py
+.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765
 ```
 
-Khi `check-local.py` báo `OK` cho model, detector, FFmpeg và SQLite, tiếp tục sang bước 3. Nếu có dòng `ERROR`, xem [xử lý lỗi](docs/setup.md#xử-lý-lỗi) rồi chạy lại lệnh kiểm tra. Bạn có thể dùng hai khối trên với môi trường ảo trực tiếp, không cần kích hoạt `.venv`.
+### 3. Nạp video và gửi yêu cầu
 
-### 3. Mở app, nạp video và tra cứu
+1. Mở [trang đầu](http://127.0.0.1:8765/) và vào **Kho video → Nạp video có sẵn**. Chọn tệp, điền **Khu vực** và **Mã camera**, rồi bấm **Nạp và xử lý**. Nếu biết giờ bắt đầu ghi, nhập theo ISO 8601 kèm độ lệch UTC để lọc theo giờ ghi.
+2. Khi clip báo **Sẵn sàng**, bấm **Tra cứu** trên dòng clip để chọn đúng nguồn. Để tìm qua nhiều nguồn, vào [Tra cứu](http://127.0.0.1:8765/#tra-cuu), chọn **Video đã nạp**, **Video thu trực tiếp** hoặc cả hai, rồi dùng **Bộ lọc thủ công** để giới hạn theo khu vực, camera, video hoặc phiên và giờ ghi.
+3. Nhập mô tả rồi bấm **Gửi yêu cầu**. Với clip ngắn `MOT17-07-street-00-10.mp4`, thử `Tìm người mặc áo trắng và váy xanh lá`. Nút **Thử với áo trắng** ở trang đầu điền câu mẫu để bạn tự gửi. Nếu kho có đúng một clip `MOT17-04.mp4` của M004 đã có dữ liệu theo dõi, nút này cũng chọn sẵn clip đó.
 
-Giữ Ollama chạy và khởi động app trong terminal của dự án.
+Giữ terminal chạy khi dùng app. Với app local khởi động bằng Uvicorn, dùng `Ctrl+C` khi đã xử lý xong và kết thúc buổi thử.
 
-| Hệ điều hành | Lệnh khởi động |
-| --- | --- |
-| macOS/Linux | `.venv/bin/python -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
-| Windows | `.\.venv\Scripts\python.exe -m uvicorn footage_search.app:app --host 127.0.0.1 --port 8765` |
+## Khoanh vùng và xem bằng chứng
 
-[Trang mở đầu](http://127.0.0.1:8765/) có camera minh họa nhìn theo con trỏ. **Bắt đầu tra cứu** mở màn tìm kiếm. **Thử với áo trắng** điền câu mẫu để sửa hoặc gửi. Nếu kho có đúng một clip `MOT17-04.mp4` của M004 đã có dữ liệu bám vết, ứng dụng chọn sẵn clip đó. Bạn cũng có thể [vào thẳng Tra cứu](http://127.0.0.1:8765/#tra-cuu).
+- **Khoanh vùng trên video** dùng cho một clip đã nạp từ camera cố định. Chọn clip và kéo hình chữ nhật trên ảnh xem trước, hoặc dùng phím mũi tên rồi nhấn Enter ở mỗi góc. Tại mỗi mốc, ứng dụng xét điểm giữa cạnh dưới của khung người. Nếu vùng không có kết quả, bấm **Tìm lại toàn cảnh** để gửi lại cùng câu và nguồn.
+- Trong **Kết quả tra cứu**, xem **Điều kiện AI đã hiểu**, **Phạm vi** và **Quá trình tìm kiếm** để đối chiếu câu hỏi với dữ liệu đã tìm. Tỷ lệ trên mỗi thẻ tính từ số điều kiện khớp tại cùng một mốc. Mỗi điều kiện có trạng thái **Khớp**, **Không khớp** hoặc **Chưa xác minh**.
+- Mở một thẻ hoặc chọn mốc trong **Dòng thời gian theo video** để mở trình phát tại mốc bằng chứng. Khi có dữ liệu theo dõi, có thể bật **Khung người theo dõi** và **Zoom theo người**, rồi đối chiếu với **Ảnh bằng chứng**. Với tìm theo vùng, chấm vàng đánh dấu vị trí được xét tại mốc gốc.
 
-1. Mở [Kho video](http://127.0.0.1:8765/#kho-video), chọn **Nạp video có sẵn** và điền thông tin theo [bảng 7 video demo](docs/setup.md#nạp-bộ-7-video-demo-cho-nhóm). Với gói của nhóm, bắt đầu bằng `MOT17-07-street-00-10.mp4`. Nếu chưa có gói, dùng [clip công khai tải trực tiếp và câu hỏi đi kèm](docs/setup.md#nạp-và-tra-cứu-một-video).
-2. Khi clip báo **Sẵn sàng**, bấm **Tra cứu** trên dòng clip để mở bộ lọc đúng nguồn. Với clip trên, gửi `Tìm người mặc áo trắng và váy xanh lá`.
-3. Mở một thẻ và kiểm tra ảnh bằng chứng, trạng thái từng điều kiện và mốc video. Giữ terminal chạy trong suốt buổi thử. Dùng `Ctrl+C` để dừng app khi xong.
+![Kết quả tra cứu với điều kiện, phạm vi, dòng thời gian theo video và các thẻ xếp theo độ khớp](docs/images/readme-search.webp)
 
-**Tìm trong một phần khung hình.** Mở **Khoanh vùng trên video**, chọn ảnh của một video đã nạp từ camera cố định và kéo hình chữ nhật trên ảnh. Có thể dùng các phím mũi tên và Enter để đặt hai góc. Gửi yêu cầu, mở thẻ hoặc chọn mốc trên dòng thời gian. Chấm vàng đánh dấu điểm giữa cạnh dưới khung người tại mốc bằng chứng. Nút **Bỏ vùng** giữ nguồn đã chọn. Khi kết quả rỗng, **Tìm lại toàn cảnh** bỏ vùng và gửi lại ngay. Xem [cách kiểm thử và số liệu M004](docs/demo-region.md).
+Ảnh kết quả dùng kho thử với video nền màu và các mốc giả lập. [Chạy lại ví dụ trên máy](docs/workflow.md#kiểm-tra-giao-diện-với-kho-thử)
 
-**Nếu muốn thử nhiều nguồn**, nạp clip đường phố và siêu thị. Xóa bộ lọc đã chọn trước đó, rồi gửi `Tìm người mặc áo đen ở đường phố và siêu thị`. Phạm vi hiển thị phải gồm **M017** và **M012**.
+## Thu và tra cứu camera trực tiếp
 
-**Thu trực tiếp (demo):** trước tiên bật backend live theo [hướng dẫn local cho partner](docs/partner-local-setup.md#5-tùy-chọn-camera-trực-tiếp-cũng-chạy-hoàn-toàn-local) hoặc [hướng dẫn Mac/VPS của chủ dự án](docs/live-startup.md). Trong **Kho video**, chọn **Thu trực tiếp**, điền khu vực/mã camera và bấm **Kết nối camera**. Phiên kết thúc nằm lại trong kho để xem và tra cứu sau. Tab **Tra cứu** cho chọn **Video đã nạp**, **Video thu trực tiếp**, hoặc **cả hai**; có thể tìm trong lúc camera vẫn thu trên phần dữ liệu đã xử lý. Trong cấu hình partner, video và dữ liệu live nằm trên máy partner; cấu hình Mac/VPS lưu dữ liệu live trên VPS và giữ phần tạm có giới hạn trên Mac. Khi backend live không khả dụng, tìm cả hai nguồn trả phần upload cùng cảnh báo. [Spec](docs/specs/004-live-camera-demo.md) · [Pilot VPS](docs/live-real-test-20261210.md). Chưa xác minh hiệu năng trong lớp 60 người.
-
-**Mac của chủ dự án · bật/tắt toàn bộ demo:** từ thư mục repository, dùng `./scripts/demo.sh start` để bật VPS/backend/tunnel/app và mở trình duyệt; `./scripts/demo.sh stop` để hoàn tất thu/xử lý rồi tắt toàn bộ. `./scripts/demo.sh status` xem trạng thái. [Hướng dẫn launcher và log](docs/live-startup.md).
-
-## Kiểm tra giao diện không cần model
-
-Đây là chế độ tùy chọn dành cho nhóm phát triển. Nó dùng video nền màu và kết quả chuẩn bị sẵn để thử thẻ, bộ lọc và trình phát ở cổng **8766**. Muốn nạp và xử lý video thật, dùng app ở **8765**. [Lệnh chạy chế độ kiểm thử](docs/workflow.md#kiểm-tra-giao-diện-với-kho-thử).
+1. Bật backend live theo cấu hình của bạn. [Chạy trên cùng máy](docs/partner-local-setup.md#5-tùy-chọn-camera-trực-tiếp-cũng-chạy-hoàn-toàn-local) · [Chạy trên Mac và VPS](docs/live-startup.md)
+2. Mở [Kho video](http://127.0.0.1:8765/#kho-video) trong Chrome, chọn **Thu trực tiếp**, điền khu vực và mã camera, rồi bấm **Kết nối camera** và cấp quyền truy cập camera.
+3. Sang **Tra cứu** trong khi vẫn thu. Chọn **Video thu trực tiếp** hoặc bấm **Chọn phiên đang thu** để tìm riêng phiên hiện tại. Kết quả dựa trên phần đã xử lý tại thời điểm gửi yêu cầu. **Kho video** hiển thị riêng mốc video đã lưu và mốc có thể tra cứu.
+4. Quay về **Kho video → Thu trực tiếp** và bấm **Dừng thu**. Sau khi hoàn tất, phiên vẫn ở trong kho để **Xem video** hoặc **Tra cứu**. Nếu backend live mất kết nối khi tìm cả hai nguồn, app trả phần video đã nạp kèm thông báo.
 
 ## Hệ thống xử lý thế nào
 
 ```mermaid
 flowchart LR
-    accTitle: Từ clip tới bằng chứng
-    V["Nạp clip"] --> W["FFmpeg → YOLO11n → ByteTrack"]
-    W --> C["Qwen3-VL mô tả crop"]
-    C --> D[("SQLite · caption, facts và chỉ mục")]
-    U["Truy vấn tiếng Việt"] --> R["Lọc, truy xuất và xác minh"]
-    D --> R
-    R --> P["Thẻ và player tại mốc bằng chứng"]
+    accTitle: Từ nguồn video đến mốc bằng chứng
+    V["Video đã nạp"] --> W["FFmpeg chuẩn hóa video"]
+    L["Camera trực tiếp"] --> T["Lưu video phiên theo đoạn"]
+    W --> D["YOLO11n và ByteTrack trên khung hình lấy mẫu"]
+    L --> D
+    D --> C["Qwen3-VL mô tả ảnh người theo track"]
+    C --> I[("SQLite · quan sát và chỉ mục")]
+    I --> R["Lọc phạm vi, truy xuất và xác minh"]
+    U["Mô tả tiếng Việt"] --> R
+    R --> P["Thẻ, dòng thời gian và video tại mốc bằng chứng"]
+    T --> P
 ```
 
-## Tài liệu cho nhóm
+Cấu hình mặc định dùng BM25 để truy xuất trên mô tả đã lập chỉ mục. Với video đã nạp, worker xét ảnh đầu tiên của mỗi track và lấy ảnh tiếp theo với khoảng cách tối thiểu mặc định 6 giây. Live lấy mẫu theo ngân sách và công bố dần bằng chứng trong lúc thu. [Kiến trúc và cách lưu bằng chứng](docs/architecture.md) · [Kiểm tra video đã nạp và phiên camera](docs/live-audit-20261223.md)
 
-| Tôi cần | Xem |
-| --- | --- |
-| Chạy bằng video thật, cấu hình hoặc xử lý lỗi | [Cài đặt và vận hành local](docs/setup.md) |
-| Hiểu pipeline, model, chunking, retrieval và bằng chứng | [Kiến trúc hiện tại](docs/architecture.md) |
-| Nắm phạm vi và tiêu chí nghiệm thu | [Phạm vi dự án](docs/project.md) · [Specs](docs/specs/) |
-| Chạy test, làm việc trên nhánh và bàn giao | [Workflow phát triển](docs/workflow.md) |
-| Hiểu phương pháp đang dùng và các thử nghiệm | [Quyết định phương pháp](docs/search-method-decision.md) · [Benchmark 003](docs/benchmark-hybrid.md) · [Follow-up 004 trên MOT17](docs/benchmark-followup-004.md) |
-| Thiết lập coding agent | [AGENTS.md](AGENTS.md) · [Hướng dẫn client](docs/agent-setup.md) · [Bản gốc .claude](.claude/README.md) |
+## Kiểm thử và tài liệu
 
-Chạy test bằng `.venv/bin/python -m pytest -q` trên macOS hoặc `.\.venv\Scripts\python.exe -m pytest -q` trên Windows. Video, kho SQLite, weights và log thử nghiệm nằm trong các thư mục đã được Git ignore.
+- **Thử giao diện khi chưa có model.** Dùng kho giả lập ở cổng 8766 để kiểm tra bộ lọc, thẻ, dòng thời gian và trình phát. [Lệnh chạy và câu mẫu](docs/workflow.md#kiểm-tra-giao-diện-với-kho-thử)
+- **Chạy kiểm thử tự động.** Dùng `.venv/bin/python -m pytest -q` trên macOS/Linux hoặc `.\.venv\Scripts\python.exe -m pytest -q` trên Windows. Dùng `node --test tests/*.mjs` để kiểm tra JavaScript nếu đã cài Node.js. [Workflow và lệnh kiểm chứng](docs/workflow.md)
+- **Tìm hiểu yêu cầu và kết quả thử nghiệm.** [Phạm vi dự án](docs/project.md) · [Specs](docs/specs/) · [Quyết định phương pháp tra cứu](docs/search-method-decision.md) · [Benchmark](docs/benchmark-hybrid.md)
+- **Làm việc với mã nguồn.** [Hướng dẫn dự án](AGENTS.md) · [Thiết lập coding agent](docs/agent-setup.md)
