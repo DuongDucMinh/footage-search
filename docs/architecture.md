@@ -1,6 +1,6 @@
 # Kiến trúc và luồng xử lý footage-search
 
-[Chạy hệ thống](setup.md) · [Workflow phát triển](workflow.md) · [Spec MVP](specs/002-local-multi-camera-mvp.md) · [Spec caption và hybrid](specs/003-caption-and-hybrid-search.md)
+[Chạy hệ thống](setup.md) · [Hướng dẫn kiểm thử](workflow.md) · [Spec MVP](specs/002-local-multi-camera-mvp.md) · [Spec caption và hybrid](specs/003-caption-and-hybrid-search.md)
 
 App có hai luồng. **Nạp video** tạo một kho quan sát có mốc và ảnh bằng chứng. **Tra cứu** đọc kho đó để tìm và chấm các quan sát theo câu tiếng Việt. FastAPI phục vụ giao diện, API, ảnh và video. Worker chạy trong tiến trình app và xử lý clip lần lượt. Ollama là dịch vụ riêng, mặc định trên cùng máy.
 

@@ -33,4 +33,4 @@ Rà soát gán nhầm đặc điểm người bên cạnh ghi nhận: scene-mark
 
 Trong mẫu này, crop-only giữ thêm hai nhãn mục tiêu so với scene-marked. Scene-marked đồng thời có thêm vài khả năng gán nhầm thuộc tính người cạnh. Bằng chứng hiện tại **chưa đủ để kết luận scene-marked tốt hơn**. Giữ chế độ này ở trạng thái opt-in; không đổi mặc định. Cần thêm nhiều video, nhiều người độc lập và hai người chấm trước khi quyết định áp dụng rộng.
 
-Chế độ thử hiện chỉ có ở upload với `FOOTAGE_CAPTION_CONTEXT=scene_marked` và `FOOTAGE_CAPTION_STYLE=free_target`; chưa áp dụng cho live. Xem cấu hình trong [setup](setup.md#cấu-hình). Artifact ảnh và caption theo mẫu được giữ ngoài Git; báo cáo này chỉ lưu số tổng hợp và ID mẫu ngắn.
+Chế độ thử hiện chỉ có ở upload với `FOOTAGE_CAPTION_CONTEXT=scene_marked` và `FOOTAGE_CAPTION_STYLE=free_target`; chưa áp dụng cho live. Xem cấu hình trong [setup](setup.md#cấu-hình-môi-trường). Artifact ảnh và caption theo mẫu được giữ ngoài Git; báo cáo này chỉ lưu số tổng hợp và ID mẫu ngắn.

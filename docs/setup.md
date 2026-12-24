@@ -191,7 +191,7 @@ Giữ server ở `127.0.0.1` khi phát triển local. Kho chứa video nguồn, 
 
 Mac của chủ dự án có thể chạy toàn bộ bằng `./scripts/demo.sh start`, dừng bằng `./scripts/demo.sh stop`, kiểm tra bằng `./scripts/demo.sh status`. [Hướng dẫn launcher, log và cách chạy thủ công](live-startup.md).
 
-Một ứng dụng local: **Kho video** quản lý **Nạp video có sẵn** và **Thu trực tiếp**; **Tra cứu** cho chọn một nguồn hoặc cả hai, mặc định cả hai. Phiên live đã dừng vẫn ở trong kho sau restart. Cloud giữ dữ liệu live; kho upload hiện có vẫn local. Dùng Chrome trên Mac. [Hướng dẫn tự khởi động từng dịch vụ](live-startup.md) · [Spec 004](specs/004-live-camera-demo.md) · [Kế hoạch](../.claude/plans/live-camera-cloud-demo.md) · [Hành vi UI](live-camera-ux.md).
+Một ứng dụng local: **Kho video** quản lý **Nạp video có sẵn** và **Thu trực tiếp**; **Tra cứu** cho chọn một nguồn hoặc cả hai, mặc định cả hai. Phiên live đã dừng vẫn ở trong kho sau restart. Cloud giữ dữ liệu live; kho upload hiện có vẫn local. Dùng Chrome trên Mac. [Hướng dẫn tự khởi động từng dịch vụ](live-startup.md) · [Spec 004](specs/004-live-camera-demo.md) · [Hành vi UI](live-camera-ux.md)
 
 [Pilot video thật ngày 10/12](live-real-test-20261210.md) ghi trạng thái tại thời điểm thử, không đại diện trạng thái VPS hiện tại. Dùng `./scripts/demo.sh status` để kiểm tra trước; khi tự chạy thủ công, đồng bộ source như [hướng dẫn](live-startup.md). Có thể chạy `.venv/bin/python scripts/check-live.py` với URL backend và Ollama tương ứng để phân biệt thiếu cấu hình, cổng chưa nghe, timeout, thiếu API mới hoặc model; lệnh này không tự bật dịch vụ.
 

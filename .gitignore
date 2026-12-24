@@ -3,11 +3,23 @@
 .env.*
 !.env.example
 !.env.*.example
-/CLAUDE.local.md
-/.claude/settings.local.json
 
-# Optional third-party skill installed locally via the skill manager
-/.agents/skills/design-taste-frontend/
+# Local coding-agent configuration and working notes
+/.agent/
+/.agents/
+/.claude/
+/.codex/
+/AGENT.md
+/AGENTS.md
+/CLAUDE.md
+/CLAUDE.local.md
+/skills-lock.json
+/scripts/sync-ai-config.py
+/docs/agent-setup.md
+/docs/research-agent.md
+/docs/decisions/0001-shared-agent-instructions.md
+/docs/templates/task.md
+/docs/workflow.local.md
 
 # Local footage, model weights and experiment outputs
 /data/

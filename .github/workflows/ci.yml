@@ -29,5 +29,3 @@ jobs:
         run: python -m pytest -q
       - name: Run the retrieval fixture matrix
         run: python scripts/benchmark-hybrid.py retrieval --fixture --repeat 2
-      - name: Verify generated agent configuration
-        run: python -I scripts/sync-ai-config.py --check

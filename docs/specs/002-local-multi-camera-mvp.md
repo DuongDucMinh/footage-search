@@ -42,7 +42,7 @@ Trang đầu cho phép vào thẳng Tra cứu hoặc Kho video. Câu mẫu chỉ
 | MVP-11 | Mở bộ lọc trên desktop và điện thoại, chọn camera, ngày và giờ, rồi gửi câu tìm. Thử khoảng giờ đảo hoặc bỏ phần ngày. | Người dùng thấy tên camera cùng mã, chọn được ngày giờ và biết múi giờ đang áp dụng. Ô nhập và nút có khoảng cách rõ khi focus. Khoảng lọc không hợp lệ được báo trước khi gửi. App dùng phương pháp từ cấu hình máy chủ và hiển thị phần trăm tra cứu theo mốc xử lý. |
 | MVP-12 | Crop chứa người khác, có và không có tracking | Mốc overlap lớn không tính match; mốc overlap nhỏ vẫn được xét, thiếu metadata không tự loại. Kiểm tra đúng ảnh và thời điểm; không khẳng định VLM luôn phân biệt đúng người. |
 
-[Spec 001](001-search-by-appearance.md) giữ các ca đối chứng cho khớp đầy đủ, thiếu bằng chứng và phạm vi nguồn. [Bàn giao UI/UX](002-local-multi-camera-ux.md) mô tả tương tác và trạng thái chi tiết. [Kế hoạch triển khai](../../.claude/plans/local-multi-camera-mvp.md) nêu cách kiểm tra từng bước.
+[Spec 001](001-search-by-appearance.md) giữ các ca đối chứng cho khớp đầy đủ, thiếu bằng chứng và phạm vi nguồn. [Bàn giao UI/UX](002-local-multi-camera-ux.md) mô tả tương tác và trạng thái chi tiết.
 
 [Spec 003](003-caption-and-hybrid-search.md) mô tả hành vi và tiêu chí của đợt thử caption và hybrid search.
 

@@ -4,7 +4,7 @@ Ghi chú sau phản hồi người dùng: đây là bằng chứng của bản d
 
 ## Phạm vi và trạng thái
 
-Đã triển khai tính năng trong **một ứng dụng** có upload và camera. Chủ phiên điều phối PM, UI/UX thiết kế và triển khai controls/player, Software Engineer triển khai backend, Tester kiểm chứng độc lập. [Spec 004](specs/004-live-camera-demo.md), [kế hoạch](../.claude/plans/live-camera-cloud-demo.md), [UX](live-camera-ux.md), [cách chạy](setup.md#demo-camera-trực-tiếp).
+Đã triển khai tính năng trong **một ứng dụng** có upload và camera. [Spec 004](specs/004-live-camera-demo.md) · [Hành vi giao diện](live-camera-ux.md) · [Cách chạy](setup.md#demo-camera-trực-tiếp)
 
 Base khảo sát là HEAD `79bf514`, bàn giao dưới dạng working tree chưa commit. Checkout có sẵn thay đổi không thuộc tính năng này, đặc biệt retrieval và benchmark; không revert các thay đổi đó. Không coi mọi diff đang có là sản phẩm của lượt live.
 

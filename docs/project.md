@@ -4,11 +4,10 @@ Người tra soát có video đã ghi và cần tìm lại đoạn xuất hiện
 
 ## MVP đầu tiên · Demo local trên Mac
 
-Người phụ trách nạp clip công khai vào kho theo khu vực và camera. Người tra soát nhập mô tả ngoại hình tiếng Việt, tìm trên cả khu vực hoặc lọc camera/clip, rồi mở video từ các thẻ xếp theo mức khớp. Dùng một tập nhỏ clip MEVA làm dữ liệu demo và kiểm tra bằng chứng trực tiếp trên video. Xem [spec 002](specs/002-local-multi-camera-mvp.md) và [kế hoạch triển khai MVP](../.claude/plans/local-multi-camera-mvp.md).
+Người phụ trách nạp clip công khai vào kho theo khu vực và camera. Người tra soát nhập mô tả ngoại hình tiếng Việt, tìm trên cả khu vực hoặc lọc camera/clip, rồi mở video từ các thẻ xếp theo mức khớp. Dùng một tập nhỏ clip MEVA làm dữ liệu demo và kiểm tra bằng chứng trực tiếp trên video. [Spec 002](specs/002-local-multi-camera-mvp.md)
 
 | Mốc | Kết quả kiểm chứng được | Trạng thái |
 | --- | --- | --- |
-| M0 · Cấu trúc làm việc | Codex nhận hướng dẫn dự án và skill, repo có tài liệu và một spec thử | Đã thiết lập |
 | M1 · Tra soát dữ liệu giả lập | Tìm ứng viên, tính điểm, xếp hạng và giữ đúng nguồn/mốc bằng chứng trên fixture | Đã kiểm tra qua API và trình duyệt (MVP-02/04/05/06) |
 | M2 · Lập chỉ mục video | Nạp clip MEVA và tạo quan sát theo thời gian qua detection, tracking và VLM local | Đã chạy hai đoạn MEVA (MVP-01) |
 | MVP · Demo tích hợp | Tra cứu tiếng Việt trên nhiều camera và mở đúng đoạn từ thẻ kết quả trên Mac | Đã demo hai camera (MVP-03/06/07) |
@@ -22,7 +21,7 @@ Ngày 23/12/2026, bản demo bổ sung trang mở đầu tương tác, lọc the
 
 ## Demo bổ sung · Camera trực tiếp và cloud
 
-[Spec 004](specs/004-live-camera-demo.md) mở rộng riêng sau MVP đầu: cùng app có upload và webcam, vừa thu vừa tra cứu dữ liệu đã công bố, lưu toàn bộ phiên live và bằng chứng trên VPS hiện có. [Kế hoạch](../.claude/plans/live-camera-cloud-demo.md) giữ phạm vi, thứ tự và LIVE-01–15; [UX](live-camera-ux.md) ghi hành vi nút, trạng thái và player. Đây là demo, chưa cam kết hiệu năng hoặc độ phủ lớp 60 người. Luồng upload tiếp tục là phương án dùng khi live chưa ổn định; không tách thành app khác.
+[Spec 004](specs/004-live-camera-demo.md) mô tả phần mở rộng sau MVP đầu. Cùng một app hỗ trợ upload và webcam, cho phép vừa thu vừa tra cứu dữ liệu đã công bố, đồng thời lưu toàn bộ phiên live và bằng chứng trên VPS hiện có. Luồng upload tiếp tục hoạt động khi live gặp lỗi. Hiệu năng và độ phủ trong lớp 60 người vẫn cần nghiệm thu. [Hành vi nút, trạng thái và trình phát](live-camera-ux.md)
 
 Bản đầu 09/12 có kiểm tra Chrome camera giả lập và smoke VPS/Qwen thật bằng dữ liệu tổng hợp. [Lượt điều chỉnh](live-library-revision-20261209.md) đưa nạp/thu vào Kho, giữ phiên để tra lại và cho chọn một hoặc cả hai nguồn. [Pilot video thật ngày 10/12](live-real-test-20261210.md) thu 181,733 giây, 91 segment liên tục, lưu/xem/tìm được sau restart app/cloud. [Kiểm chứng ngày 11/12](live-garment-ownership-tracking-audit-20261211.md) ghi nhận sửa trang phục, bbox và giới hạn backfill TRO-1. Trạng thái VM thay đổi theo phiên; xem [hướng dẫn khởi động](live-startup.md). Chưa nghiệm thu chất lượng cảnh lớp 60 người và hiệu năng phiên 15–30 phút.
 

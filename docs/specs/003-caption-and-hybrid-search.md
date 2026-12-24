@@ -53,4 +53,4 @@ Bản thử thủ công dùng BM25 theo đặc điểm, prompt `free_target` và
 
 Khi kiểm tra CAP-01, xem caption thô trước khi tách facts. Ghi riêng trường hợp VLM nhắc vật nền đúng vị trí và trường hợp VLM gán sai quan hệ của vật với người. Đối chiếu thêm facts và thẻ để biết lỗi có tới chỉ mục hoặc kết quả hay không. Với RET-02, lần đo có `--debug-inputs` có thể lưu cặp điều kiện Việt–Anh thực tế và quyết định theo mốc để phân biệt lỗi tách câu với lỗi truy xuất hoặc xác minh.
 
-[Kế hoạch pilot](../../.claude/plans/hybrid-search-pilot.md) mô tả ma trận thử nghiệm, giới hạn mặc định để bắt đầu và điều kiện chuyển đường tìm kiếm.
+[Giao thức và kết quả benchmark](../benchmark-hybrid.md) · [Quyết định chọn phương pháp tra cứu](../search-method-decision.md)

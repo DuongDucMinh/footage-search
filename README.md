@@ -100,6 +100,5 @@ Cấu hình mặc định dùng BM25 để truy xuất trên mô tả đã lập
 ## Kiểm thử và tài liệu
 
 - **Thử giao diện khi chưa có model.** Dùng kho giả lập ở cổng 8766 để kiểm tra bộ lọc, thẻ, dòng thời gian và trình phát. [Lệnh chạy và câu mẫu](docs/workflow.md#kiểm-tra-giao-diện-với-kho-thử)
-- **Chạy kiểm thử tự động.** Dùng `.venv/bin/python -m pytest -q` trên macOS/Linux hoặc `.\.venv\Scripts\python.exe -m pytest -q` trên Windows. Dùng `node --test tests/*.mjs` để kiểm tra JavaScript nếu đã cài Node.js. [Workflow và lệnh kiểm chứng](docs/workflow.md)
+- **Chạy kiểm thử tự động.** Dùng `.venv/bin/python -m pytest -q` trên macOS/Linux hoặc `.\.venv\Scripts\python.exe -m pytest -q` trên Windows. Dùng `node --test tests/*.mjs` để kiểm tra JavaScript nếu đã cài Node.js. [Hướng dẫn kiểm thử](docs/workflow.md)
 - **Tìm hiểu yêu cầu và kết quả thử nghiệm.** [Phạm vi dự án](docs/project.md) · [Specs](docs/specs/) · [Quyết định phương pháp tra cứu](docs/search-method-decision.md) · [Benchmark](docs/benchmark-hybrid.md)
-- **Làm việc với mã nguồn.** [Hướng dẫn dự án](AGENTS.md) · [Thiết lập coding agent](docs/agent-setup.md)

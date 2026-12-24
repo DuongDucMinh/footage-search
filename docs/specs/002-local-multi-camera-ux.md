@@ -118,4 +118,4 @@ Ví dụ một thẻ từ dữ liệu giả lập.
 - Dùng một thẻ mỗi track và nhãn **lần xuất hiện**, theo mặc định đề xuất trong Spec 002. Làm tròn điểm để hiển thị và giữ phân số `2/3` cạnh phần trăm để dễ giải thích.
 - Giữ metadata giờ ghi là tùy chọn và luôn hiển thị offset theo clip.
 
-Đã đối chiếu bản bàn giao với spec, kiến trúc và vai trò UI/UX. Wireframe là bản chữ. Kiểm tra browser, video MEVA và hành vi API sẽ thực hiện trên bản triển khai. [Kế hoạch MVP](../../.claude/plans/local-multi-camera-mvp.md)
+Đã đối chiếu wireframe dạng chữ với yêu cầu MVP và kiến trúc. Việc kiểm tra trình duyệt, video MEVA và hành vi API thực hiện trên bản triển khai. [Tiêu chí nghiệm thu MVP](002-local-multi-camera-mvp.md)

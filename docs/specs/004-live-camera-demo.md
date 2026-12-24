@@ -1,6 +1,6 @@
 # Spec 004 · Camera trực tiếp trong ứng dụng tra soát
 
-Trạng thái: đã triển khai Kho video/tra cứu hai nguồn; [kiểm chứng offline](../live-library-revision-20261209.md) và [pilot video thật trên VPS ngày 10/12](../live-real-test-20261210.md) ghi bằng chứng cùng giới hạn. [Kế hoạch và acceptance chi tiết](../../.claude/plans/live-camera-cloud-demo.md). Môi trường nghiệm thu: Mac của chủ dự án, Chrome và VPS Google Cloud hiện có. Đây là demo một webcam, không phải cam kết vận hành camera production.
+Đã triển khai Kho video và tra cứu hai nguồn. Môi trường thử demo một webcam gồm Mac của chủ dự án, Chrome và VPS Google Cloud hiện có. [Kiểm chứng offline](../live-library-revision-20261209.md) · [Pilot video thật trên VPS ngày 10/12](../live-real-test-20261210.md) · [Tiêu chí nghiệm thu](#6-nghiệm-thu-và-phép-đo)
 
 ## 1. Hành vi người dùng
 
@@ -90,8 +90,6 @@ Người dùng ban đầu yêu cầu dừng toàn bộ và tự khởi động; 
 Chỉ xóa video thử do agent tạo theo ID/nhãn đã xác minh, gồm cả các phiên MOT17 trong kho thử riêng của lượt được cho phép ngày 10/12. Không xóa mọi phiên live vì có phiên người dùng đã quay. Phiên TRO-1 (`dbc857aefa2b44a9a161d688c1dfbfcb`) và spool chưa ACK được giữ lại; phiên đã được đánh dấu stopped_partial khi dừng toàn bộ.
 
 ## 6. Nghiệm thu và phép đo
-
-[Kế hoạch](../../.claude/plans/live-camera-cloud-demo.md#11-tiêu-chí-nghiệm-thu) giữ mô tả LIVE-01 đến LIVE-24. Các nhóm bắt buộc:
 
 | ID | Nhóm hành vi |
 | --- | --- |
